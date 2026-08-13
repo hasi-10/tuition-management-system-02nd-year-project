@@ -1,14 +1,99 @@
 const Payment = require("../models/Payment");
 const Counter = require("../models/Counter");
 const Enrollment = require("../models/Enrollment/enrollment");
-const Class = require("../models/Class/class");
+const stripe = require("../config/stripe");
+const {
+  getMonthEndExpiry,
+  getStudentPaymentStatus,
+  getCourseStatusesForStudent,
+  getPaymentStatusMap,
+} = require("../utils/paymentAccessService");
+
+// Card payment methods need no admin review — they complete instantly.
+// Everything else (Bank Deposit) starts Pending until an admin approves it.
+const CARD_METHODS = ["Credit Card", "Debit Card"];
+
+// Stripe PaymentIntent amounts are integers in the smallest currency unit
+// (cents), and the app displays/collects amounts in Sri Lankan Rupees.
+const STRIPE_CURRENCY = "lkr";
+const toStripeAmount = (amount) => Math.round(Number(amount) * 100);
+
+// =================================
+// CREATE STRIPE PAYMENT INTENT (Credit/Debit Card only)
+// =================================
+const createPaymentIntent = async (req, res) => {
+  try {
+    const { amount } = req.body;
+
+    if (!amount || Number(amount) <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid amount is required.",
+      });
+    }
+
+    // Card Elements + confirmCardPayment() always confirm as a "card" payment
+    // method, so the intent is created for that type explicitly rather than
+    // via automatic_payment_methods (which is meant for the unified PaymentElement).
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: toStripeAmount(amount),
+      currency: STRIPE_CURRENCY,
+      payment_method_types: ["card"],
+    });
+
+    res.json({
+      success: true,
+      clientSecret: paymentIntent.client_secret,
+    });
+  } catch (error) {
+    console.log("====== STRIPE PAYMENT INTENT ERROR ======");
+    console.log(error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// Shared by the card auto-success path (savePayment) and the bank-deposit
+// admin-approval path (approvePayment) so enrollment creation only lives
+// in one place. Idempotent: reuses an existing Active enrollment for the
+// same student/course instead of creating a duplicate.
+const createEnrollmentForPayment = async (payment) => {
+  let enrollment = await Enrollment.findOne({
+    studentId: payment.studentId,
+    courseId: payment.courseId,
+    status: "Active",
+  });
+
+  if (!enrollment) {
+    const activeFrom = new Date();
+
+    const activeUntil = new Date(activeFrom);
+    activeUntil.setDate(activeUntil.getDate() + 30);
+
+    enrollment = new Enrollment({
+      studentId: payment.studentId,
+      courseId: payment.courseId,
+      paymentId: payment._id,
+      activeFrom,
+      activeUntil,
+      status: "Active",
+    });
+
+    await enrollment.save();
+  }
+
+  return enrollment;
+};
 
 // =================================
 // SAVE ONLINE PAYMENT
 // =================================
 const savePayment = async (req, res) => {
   console.log("🔥 savePayment called");
-  
+
   try {
     console.log("====== PAYMENT REQUEST ======");
     console.log(req.body);
@@ -33,18 +118,67 @@ const savePayment = async (req, res) => {
     // Final Receipt Number
     const receiptNumber = `OGR-PAY-${datePart}-${sequence}`;
 
+    // Card payments complete immediately with no admin step; bank deposits
+    // stay Pending until an admin reviews the uploaded slip.
+    const isCardPayment = CARD_METHODS.includes(req.body.paymentMethod);
+
+    // Never trust the client's word that a card payment "succeeded" — verify
+    // the PaymentIntent with Stripe itself before granting Success/enrollment.
+    // This is the one thing that actually replaced the old simulated flow.
+    if (isCardPayment) {
+      const { stripePaymentIntentId, amount } = req.body;
+
+      if (!stripePaymentIntentId) {
+        return res.status(400).json({
+          success: false,
+          message: "Missing Stripe payment confirmation.",
+        });
+      }
+
+      const intent = await stripe.paymentIntents.retrieve(stripePaymentIntentId);
+
+      if (intent.status !== "succeeded") {
+        return res.status(400).json({
+          success: false,
+          message: "Stripe payment was not successful.",
+        });
+      }
+
+      if (intent.amount !== toStripeAmount(amount)) {
+        return res.status(400).json({
+          success: false,
+          message: "Payment amount does not match the Stripe charge.",
+        });
+      }
+    }
+
     const payment = new Payment({
       ...req.body,
       receiptNumber,
-      status: "Pending",
+      status: isCardPayment ? "Success" : "Pending",
+      // Card payments grant access immediately (no admin step) — set the
+      // same approvedDate/expiryDate pair approvePayment sets for a bank
+      // deposit, so access control treats both paths identically.
+      ...(isCardPayment
+        ? {
+            approvedDate: new Date(),
+            expiryDate: getMonthEndExpiry(req.body.paymentMonth, req.body.paymentYear),
+          }
+        : {}),
     });
 
     await payment.save();
+
+    let enrollment = null;
+    if (isCardPayment) {
+      enrollment = await createEnrollmentForPayment(payment);
+    }
 
     res.status(201).json({
       success: true,
       message: "Payment Saved Successfully",
       data: payment,
+      enrollment,
     });
 
   } catch (error) {
@@ -133,14 +267,40 @@ const getAllPayments = async (req, res) => {
 };
 
 // =================================
-// APPROVE PAYMENT & ENROLL STUDENT
+// GET PAYMENTS FOR A TEACHER (Teacher Dashboard "Payments" page)
 // =================================
+const getPaymentsByTeacher = async (req, res) => {
+  try {
+    const payments = await Payment.find({ teacherId: req.params.teacherId }).sort({
+      createdAt: -1,
+    });
+
+    res.json({
+      success: true,
+      data: payments,
+    });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+
+
+
+
+
+
+
+
 // =================================
 // APPROVE PAYMENT & ENROLL STUDENT
 // =================================
 const approvePayment = async (req, res) => {
-
-console.log("approvePayment called");
+  console.log("approvePayment called");
 
   try {
     const payment = await Payment.findById(req.params.id);
@@ -151,72 +311,45 @@ console.log("approvePayment called");
       });
     }
 
-    // Check whether student is already enrolled
-   let enrollment = await Enrollment.findOne({
-  studentEmail: payment.email,
-  teacher: payment.teacher,
-  subject: payment.subject,
-  grade: payment.grade,
-});
-
-    if (!enrollment) {
-     enrollment = new Enrollment({
-
-  studentName: `${payment.firstName} ${payment.lastName}`,
-
-  studentEmail: payment.email,
-
-  teacher: payment.teacher,
-
-  teacherName: payment.teacher,
-
-  subject: payment.subject,
-
-  grade: payment.grade,
-
-  paymentId: payment._id,
-
-  status: "Active",
-
-});
-
-      await enrollment.save();
-
-      console.log("Enrollment Created Successfully");
-console.log(enrollment);
+    if (payment.status !== "Pending") {
+      return res.status(400).json({
+        success: false,
+        message: `Payment is already ${payment.status} and cannot be approved again.`,
+      });
     }
 
+    const enrollment = await createEnrollmentForPayment(payment);
+
     payment.status = "Approved";
+    payment.approvedDate = new Date();
+    payment.expiryDate = getMonthEndExpiry(payment.paymentMonth, payment.paymentYear);
     await payment.save();
+
+    console.log("Enrollment Created Successfully");
+    console.log(enrollment);
 
     res.json({
       success: true,
-      message: "Payment Approved and Student Enrolled Successfully",
+      message: "Payment Approved Successfully",
       payment,
       enrollment,
     });
 
-} catch (error) {
-
-    console.log("=================================");
-    console.log("APPROVE PAYMENT ERROR");
-    console.log("=================================");
+  } catch (error) {
 
     console.log(error);
 
-    console.log("Message:", error.message);
-
-    if (error.errors) {
-        console.log(error.errors);
-    }
-
     res.status(500).json({
-        success: false,
-        message: error.message,
+      success: false,
+      message: error.message,
     });
 
-}
+  }
 };
+
+
+
+
 
 // =================================
 // REJECT PAYMENT
@@ -228,6 +361,13 @@ const rejectPayment = async (req, res) => {
     if (!payment) {
       return res.status(404).json({
         message: "Payment not found",
+      });
+    }
+
+    if (payment.status !== "Pending") {
+      return res.status(400).json({
+        success: false,
+        message: `Payment is already ${payment.status} and cannot be rejected.`,
       });
     }
 
@@ -273,12 +413,63 @@ const getPaymentById = async (req, res) => {
   }
 };
 
+// =================================
+// MONTHLY PAYMENT STATUS INDICATOR
+// =================================
+// GET /api/payment/status/:studentId — one student's current status
+// (Student's own "Monthly Payment" widget; also usable ad hoc by a
+// teacher/admin page for a single student). Reuses the same
+// paymentAccessService.js the access-control middleware is built on —
+// nothing here re-derives the Active/Expired/Pending/Rejected rule.
+const getPaymentStatus = async (req, res) => {
+  try {
+    const result = await getStudentPaymentStatus({ studentId: req.params.studentId });
+    res.json({ success: true, data: result });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// GET /api/payment/status-all — every student who has at least one
+// payment record, mapped to their current status. Powers the Admin
+// Students list/filter, the Admin Dashboard summary cards, and the
+// Teacher Students table — one query instead of one-per-student.
+const getAllPaymentStatuses = async (req, res) => {
+  try {
+    const map = await getPaymentStatusMap();
+    res.json({ success: true, data: map });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// GET /api/payment/course-status/:studentId — one status per course the
+// student has ever paid for (the payment system is per-course, not
+// per-student). This is what My Courses and the Student Dashboard's
+// Payment Summary are built on.
+const getStudentCourseStatuses = async (req, res) => {
+  try {
+    const courses = await getCourseStatusesForStudent(req.params.studentId);
+    res.json({ success: true, data: courses });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 module.exports = {
+  createPaymentIntent,
   savePayment,
   uploadPaymentSlip,
   getStudentCourses,
   getAllPayments,
+  getPaymentsByTeacher,
   getPaymentById,
   approvePayment,
   rejectPayment,
+  getPaymentStatus,
+  getAllPaymentStatuses,
+  getStudentCourseStatuses,
 };

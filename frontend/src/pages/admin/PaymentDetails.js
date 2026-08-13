@@ -51,9 +51,9 @@ function PaymentDetails() {
 
   return (
 
-    <div className="container-fluid p-0">
+    <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
 
-      <div className="row g-0">
+      <div className="row g-0" style={{ height: "100vh" }}>
 
         <AdminSidebar />
 
@@ -61,7 +61,8 @@ function PaymentDetails() {
           className="col-lg-9 col-xl-10"
           style={{
             background: darkMode ? "#2f343a" : "#eef2f7",
-            minHeight: "100vh",
+            height: "100vh",
+            overflowY: "auto",
           }}
         >
 

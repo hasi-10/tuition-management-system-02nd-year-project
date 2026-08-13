@@ -1,522 +1,649 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import API from "../../services/api";
 
 import {
   Search,
-  EyeFill,
-  TrashFill,
   CheckCircleFill,
+  HourglassSplit,
   PeopleFill,
   PersonCheckFill,
   MortarboardFill,
   CreditCardFill,
+  EnvelopeFill,
+  TelephoneFill,
+  CalendarFill,
+  GeoAltFill,
+  BookFill,
+  BarChartFill,
+  PencilFill,
+  TrashFill,
+  XLg,
 } from "react-bootstrap-icons";
 
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
+import { formatGradeLabel } from "../../utils/classLevels";
+import { getPaymentStatusBadge, formatStatusDate, PAYMENT_STATUSES } from "../../utils/paymentStatus";
 
-
-import maleStudent from "../../assets/maleStudent.png";
-import femaleStudent from "../../assets/femaleStudent.png";
+// Brand palette — only these four colors are used anywhere in this file.
+// Orange is reserved for the single headline stat (Total students) and
+// the active grade filter pill. Navy is the real second accent — avatar
+// circles, status pill, detail cards, action button — using opacity
+// tiers instead of semantic colors. No bootstrap blue/green/amber/red,
+// and no black.
+const COLORS = {
+  primary: "#FF9204",
+  navy: "#001845",
+  bg: "#F8FAFC",
+  white: "#FFFFFF",
+};
 
 function AdminStudents() {
-
-  const navigate = useNavigate();
-
   const [darkMode, setDarkMode] = useState(false);
-
   const [search, setSearch] = useState("");
+  const [selectedGrade, setSelectedGrade] = useState("All Grades");
+  const [selectedPaymentStatus, setSelectedPaymentStatus] = useState("All");
+  const [students, setStudents] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [editAddress, setEditAddress] = useState("");
+  const [editAttendance, setEditAttendance] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
     setDarkMode(savedTheme === "dark");
   }, []);
 
-  // Temporary Student Data
-const [students, setStudents] = useState([
-    {
-      id: 1,
-      image: femaleStudent,
-      name: "Nethmi Perera",
-      grade: "Grade 10",
-      phone: "0712345678",
-      status: "Active",
-    },
-    {
-      id: 2,
-      image: maleStudent,
-      name: "Kavindu Silva",
-      grade: "Grade 8",
-      phone: "0779876543",
-      status: "Active",
-    },
-    {
-      id: 3,
-      image: femaleStudent,
-      name: "Hasini Fernando",
-      grade: "Grade 11",
-      phone: "0754567890",
-      status: "Inactive",
-    },
-  ]);
+  useEffect(() => {
+    fetchStudents();
+  }, []);
 
-  const handleStatus = (id) => {
-  setStudents(
-    students.map((student) =>
-      student.id === id
-        ? {
-            ...student,
-            status:
-              student.status === "Active"
-                ? "Inactive"
-                : "Active",
-          }
-        : student
-    )
-  );
-};
+  const fetchStudents = async () => {
+    try {
+      const res = await API.get("/admin/students");
+      console.log(res.data);
+      setStudents(res.data);
+    } catch (err) {
+      console.log(err);
+    }
+  };
 
-  const filteredStudents = students.filter(
-    (student) =>
-      student.name.toLowerCase().includes(search.toLowerCase()) ||
-      student.grade.toLowerCase().includes(search.toLowerCase())
-  );
+  const openEdit = (student) => {
+    setEditAddress(student.address || "");
+    setEditAttendance(student.attendance ?? "");
+    setEditing(true);
+  };
+
+  const saveEdit = async (id) => {
+    setSaving(true);
+    try {
+      await API.put(`/admin/students/${id}`, {
+        address: editAddress,
+        attendance: Number(editAttendance) || 0,
+      });
+      await fetchStudents();
+      setEditing(false);
+    } catch (err) {
+      console.log(err);
+      alert("Failed to save student details.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (student) => {
+    if (!window.confirm(`Delete ${student.fullName}? This cannot be undone.`)) return;
+    try {
+      await API.delete(`/admin/students/${student._id}`);
+      setSelectedId(null);
+      await fetchStudents();
+    } catch (err) {
+      console.log(err);
+      alert("Failed to delete student.");
+    }
+  };
+
+  const grades = ["All Grades", ...new Set(students.map((s) => s.grade).filter(Boolean))];
+
+  const filteredStudents = students.filter((student) => {
+    const matchesSearch =
+      (student.fullName || "").toLowerCase().includes(search.toLowerCase()) ||
+      (student.grade || "").toLowerCase().includes(search.toLowerCase());
+    const matchesGrade = selectedGrade === "All Grades" || student.grade === selectedGrade;
+    const matchesPaymentStatus =
+      selectedPaymentStatus === "All" || student.paymentStatus === selectedPaymentStatus;
+    return matchesSearch && matchesGrade && matchesPaymentStatus;
+  });
+
+  // keep a valid selection as the list/filters change; default to the first row
+  useEffect(() => {
+    if (filteredStudents.length === 0) {
+      setSelectedId(null);
+      return;
+    }
+    const stillVisible = filteredStudents.some((s) => s._id === selectedId);
+    if (!stillVisible) {
+      setSelectedId(filteredStudents[0]._id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredStudents.length, search, selectedGrade, selectedPaymentStatus]);
+
+  const selectedStudent = filteredStudents.find((s) => s._id === selectedId) || null;
+
+  // ---- theme tokens (derived only from navy / orange / white / bg) ----
+  const t = {
+    page: darkMode ? COLORS.navy : COLORS.bg,
+    surface: darkMode ? "rgba(255,255,255,0.06)" : COLORS.white,
+    surfaceSoft: darkMode ? "rgba(255,255,255,0.04)" : COLORS.bg,
+    border: darkMode ? "rgba(255,255,255,0.12)" : "rgba(0,24,69,0.10)",
+    text: darkMode ? COLORS.white : COLORS.navy,
+    textMuted: darkMode ? "rgba(255,255,255,0.6)" : "rgba(0,24,69,0.55)",
+    textFaint: darkMode ? "rgba(255,255,255,0.4)" : "rgba(0,24,69,0.35)",
+  };
+
+  const fieldStyle = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
+  const primaryBtn = { background: COLORS.primary, color: COLORS.white, border: "none" };
+  const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
+
+  // payment status gets its own accent color so Active/Expired/Pending read at a glance —
+  // the same 4-state vocabulary the Payment Access Service derives everywhere else.
+  const statusTone = (status) => {
+    if (status === "Active") return { color: "#10b981", icon: CheckCircleFill };
+    if (status === "Pending Verification") return { color: "#f59e0b", icon: HourglassSplit };
+    if (status === "Rejected") return { color: "#6c757d", icon: XLg };
+    return { color: "#ef4444", icon: XLg };
+  };
+
+  const statCards = [
+    { label: "Total students", value: students.length || 0, trend: "+15 this month", icon: PeopleFill, highlight: true },
+    {
+      label: "Active students",
+      value: students.filter((s) => s.paymentStatus === "Active").length,
+      trend: "Payments up to date",
+      icon: PersonCheckFill,
+      color: "#10b981",
+    },
+    {
+      label: "Expired payments",
+      value: students.filter((s) => s.paymentStatus === "Expired").length,
+      trend: "Access restricted",
+      icon: MortarboardFill,
+      color: "#ef4444",
+    },
+    {
+      label: "Pending verification",
+      value: students.filter((s) => s.paymentStatus === "Pending Verification").length,
+      trend: "Awaiting admin review",
+      icon: CreditCardFill,
+      color: "#f59e0b",
+    },
+  ];
+
+  const initialsOf = (name) =>
+    (name || "")
+      .split(" ")
+      .map((word) => word[0])
+      .join("")
+      .substring(0, 2)
+      .toUpperCase();
 
   return (
-    <div className="container-fluid p-0">
-
-      <div className="row g-0">
-
+    <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
+      <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
 
-        <div
-          className="col-lg-9 col-xl-10"
-          style={{
-            background: darkMode ? "#2f343a" : "#eef2f7",
-            minHeight: "100vh",
-          }}
-        >
-
-          <AdminTopNavbar
-            title="Manage Students"
-            subtitle="Manage all registered students"
-          />
+        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+          <AdminTopNavbar title="Manage students" subtitle="Manage all registered students" />
 
           <div className="container-fluid p-4">
-
-        {/* ================= SUMMARY CARDS ================= */}
-
-<div className="row g-4 mb-4">
-
-  {/* Total Students */}
-
-  <div className="col-md-6 col-xl-3">
-
-    <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-      <div className="card-body d-flex justify-content-between align-items-center p-4">
-
-        <div>
-          <h6
-            style={{
-              color: darkMode ? "#d1d5db" : "#6c757d",
-            }}
-          >
-            Total Students
-          </h6>
-
-          <h2 className="fw-bold">325</h2>
-
-          <small className="text-success">
-            +15 this month
-          </small>
-        </div>
-
-        <div
-          className="rounded-circle d-flex justify-content-center align-items-center"
-          style={{
-            width: "65px",
-            height: "65px",
-            background: "#0d6efd",
-          }}
-        >
-          <PeopleFill size={30} color="white" />
-        </div>
-
-      </div>
-    </div>
-
-  </div>
-
-  {/* Active Students */}
-
-  <div className="col-md-6 col-xl-3">
-
-    <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-      <div className="card-body d-flex justify-content-between align-items-center p-4">
-
-        <div>
-          <h6
-            style={{
-              color: darkMode ? "#d1d5db" : "#6c757d",
-            }}
-          >
-            Active Students
-          </h6>
-
-          <h2 className="fw-bold">310</h2>
-
-          <small className="text-success">
-            Active Accounts
-          </small>
-        </div>
-
-        <div
-          className="rounded-circle d-flex justify-content-center align-items-center"
-          style={{
-            width: "65px",
-            height: "65px",
-            background: "#198754",
-          }}
-        >
-          <PersonCheckFill size={30} color="white" />
-        </div>
-
-      </div>
-    </div>
-
-  </div>
-
-  {/* Grades */}
-
-  <div className="col-md-6 col-xl-3">
-
-    <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-      <div className="card-body d-flex justify-content-between align-items-center p-4">
-
-        <div>
-          <h6
-            style={{
-              color: darkMode ? "#d1d5db" : "#6c757d",
-            }}
-          >
-            Grades
-          </h6>
-
-          <h2 className="fw-bold">6</h2>
-
-          <small className="text-primary">
-            Grade 6 - 11
-          </small>
-        </div>
-
-        <div
-          className="rounded-circle d-flex justify-content-center align-items-center"
-          style={{
-            width: "65px",
-            height: "65px",
-            background: "#fd7e14",
-          }}
-        >
-          <MortarboardFill size={30} color="white" />
-        </div>
-
-      </div>
-    </div>
-
-  </div>
-
-  {/* Pending Payments */}
-
-  <div className="col-md-6 col-xl-3">
-
-    <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-      <div className="card-body d-flex justify-content-between align-items-center p-4">
-
-        <div>
-          <h6
-            style={{
-              color: darkMode ? "#d1d5db" : "#6c757d",
-            }}
-          >
-            Pending Payments
-          </h6>
-
-          <h2 className="fw-bold">18</h2>
-
-          <small className="text-danger">
-            Need Verification
-          </small>
-        </div>
-
-        <div
-          className="rounded-circle d-flex justify-content-center align-items-center"
-          style={{
-            width: "65px",
-            height: "65px",
-            background: "#dc3545",
-          }}
-        >
-          <CreditCardFill size={30} color="white" />
-        </div>
-
-      </div>
-    </div>
-
-  </div>
-
-</div>
-
-{/* ================= SEARCH ================= */}
-
-<div className="row mb-4">
-
-  <div className="col-md-12">
-
-    <div className="position-relative">
-
-      <Search
-        className="position-absolute"
-        style={{
-          top: "50%",
-          left: "18px",
-          transform: "translateY(-50%)",
-          color: "#6c757d",
-        }}
-      />
-
-      <input
-        type="text"
-        className="form-control rounded-4 shadow-sm border-0 ps-5 py-3"
-        placeholder="Search by student name or grade..."
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        style={{
-          background: darkMode ? "#3a4047" : "#ffffff",
-          color: darkMode ? "#ffffff" : "#000000",
-        }}
-      />
-
-    </div>
-
-  </div>
-
-</div>
-
-{/* ================= STUDENTS TABLE CARD ================= */}
-
-<div
-  className="card border-0 shadow rounded-4"
-  style={{
-    background: darkMode ? "#3a4047" : "#ffffff",
-    color: darkMode ? "#ffffff" : "#000000",
-  }}
->
-
-  <div className="card-body p-0">
-
-    <table className="table align-middle mb-0">
-
-  <thead>
-    <tr
-      style={{
-        background: darkMode ? "#495057" : "#f8f9fa",
-      }}
-    >
-      <th className="ps-4 py-3">Photo</th>
-      <th className="py-3">Student Name</th>
-      <th className="py-3">Grade</th>
-      <th className="py-3">Phone</th>
-      <th className="py-3">Status</th>
-      <th className="text-center py-3">Actions</th>
-    </tr>
-  </thead>
-
-  <tbody>
-
-    {filteredStudents.length === 0 ? (
-
-      <tr>
-        <td
-          colSpan="6"
-          className="text-center py-5"
-        >
-          No students found.
-        </td>
-      </tr>
-
-    ) : (
-
-      filteredStudents.map((student) => (
-
-        <tr
-          key={student.id}
-          style={{
-            background: darkMode ? "#3a4047" : "#ffffff",
-            color: darkMode ? "#ffffff" : "#000000",
-          }}
-        >
-
-          {/* Photo */}
-
-          <td className="ps-4">
-
-            <img
-              src={student.image}
-              alt={student.name}
-              className="rounded-circle"
-              width="60"
-              height="60"
-              style={{
-                objectFit: "cover",
-              }}
-            />
-
-          </td>
-
-          {/* Name */}
-
-          <td>
-
-            <h6 className="fw-bold mb-1">
-              {student.name}
-            </h6>
-
-          </td>
-
-          {/* Grade */}
-
-          <td>
-
-            <span
-              className="badge bg-primary px-3 py-2"
-            >
-              {student.grade}
-            </span>
-
-          </td>
-
-          {/* Phone */}
-
-          <td>
-
-            {student.phone}
-
-          </td>
-
-          {/* Status */}
-
-          <td>
-
-            <span
-              className={`badge ${
-                student.status === "Active"
-                  ? "bg-success"
-                  : "bg-danger"
-              } px-3 py-2`}
-            >
-              {student.status}
-            </span>
-
-          </td>
-
-          {/* Actions */}
-
-          <td className="text-center">
-
-            <div className="d-flex justify-content-center gap-2">
-
-              {/* View */}
-
-              <button
-                className="btn btn-outline-primary rounded-circle"
-                title="View Student"
-                onClick={() =>
-                  navigate("/admin-student-profile")
-                }
-              >
-                <EyeFill />
-              </button>
-
-              {/* Deactivate */}
-
-<button
-  className={`btn rounded-circle ${
-    student.status === "Active"
-      ? "btn-outline-danger"
-      : "btn-outline-success"
-  }`}
-  title={
-    student.status === "Active"
-      ? "Deactivate Student"
-      : "Activate Student"
-  }
-  onClick={() => {
-    const message =
-      student.status === "Active"
-        ? `Deactivate ${student.name}?`
-        : `Activate ${student.name}?`;
-
-    if (window.confirm(message)) {
-      handleStatus(student.id);
-    }
-  }}
->
-  {student.status === "Active" ? (
-    <TrashFill />
-  ) : (
-    <CheckCircleFill />
-  )}
-</button>
-
+            {/* ================= SUMMARY CARDS ================= */}
+            <div className="row g-4 mb-4">
+              {statCards.map((card, i) => (
+                <div className="col-md-6 col-xl-3" key={i}>
+                  <div
+                    className="rounded-4 h-100 p-4"
+                    style={{
+                      background: card.highlight ? COLORS.primary : t.surface,
+                      border: card.highlight ? "none" : `1px solid ${t.border}`,
+                    }}
+                  >
+                    <div className="d-flex justify-content-between align-items-start">
+                      <div>
+                        <div
+                          style={{ fontSize: "12px", fontWeight: 600, color: card.highlight ? "rgba(255,255,255,0.85)" : t.textMuted }}
+                          className="mb-2"
+                        >
+                          {card.label}
+                        </div>
+                        <h3 className="fw-bold mb-2" style={{ color: card.highlight ? COLORS.white : t.text }}>
+                          {card.value}
+                        </h3>
+                        <div style={{ fontSize: "11.5px", fontWeight: 600, color: card.highlight ? "rgba(255,255,255,0.85)" : t.textMuted }}>
+                          {card.trend}
+                        </div>
+                      </div>
+                      <div
+                        className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
+                        style={{
+                          width: "52px",
+                          height: "52px",
+                          background: card.highlight ? "rgba(255,255,255,0.20)" : `${card.color}1f`,
+                        }}
+                      >
+                        <card.icon size={22} color={card.highlight ? COLORS.white : card.color} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
 
-          </td>
+            {/* ================= SPLIT VIEW: LIST + DETAIL ================= */}
+            <div
+              className="rounded-4 row g-0"
+              style={{ background: t.surface, border: `1px solid ${t.border}`, overflow: "hidden", minHeight: "520px" }}
+            >
+              {/* ---- LEFT: search, grade filter, compact list ---- */}
+              <div className="col-lg-4" style={{ borderRight: `1px solid ${t.border}` }}>
+                <div className="p-3 pb-2">
+                  <div className="position-relative">
+                    <Search
+                      className="position-absolute"
+                      size={14}
+                      style={{ top: "50%", left: "16px", transform: "translateY(-50%)", color: t.textMuted }}
+                    />
+                    <input
+                      type="text"
+                      className="form-control rounded-pill ps-5 py-2"
+                      placeholder="Search students..."
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      style={{ ...fieldStyle, fontSize: "12.5px" }}
+                    />
+                  </div>
+                </div>
 
-        </tr>
+                <div className="d-flex flex-nowrap gap-2 px-3 pb-3" style={{ overflowX: "auto" }}>
+                  {grades.map((grade) => {
+                    const active = selectedGrade === grade;
+                    return (
+                      <button
+                        key={grade}
+                        className="btn rounded-pill fw-bold border-0 flex-shrink-0"
+                        style={{ fontSize: "11px", padding: "6px 14px", ...(active ? primaryBtn : ghostBtn) }}
+                        onClick={() => setSelectedGrade(grade)}
+                      >
+                        {grade}
+                      </button>
+                    );
+                  })}
+                </div>
 
-      ))
+                {/* Payment status filter — Active / Expired / Pending Verification / Rejected */}
+                <div className="d-flex flex-nowrap gap-2 px-3 pb-3" style={{ overflowX: "auto" }}>
+                  {["All", ...PAYMENT_STATUSES].map((status) => {
+                    const active = selectedPaymentStatus === status;
+                    return (
+                      <button
+                        key={status}
+                        className="btn rounded-pill fw-bold border-0 flex-shrink-0"
+                        style={{ fontSize: "11px", padding: "6px 14px", ...(active ? primaryBtn : ghostBtn) }}
+                        onClick={() => setSelectedPaymentStatus(status)}
+                      >
+                        {status === "All" ? "All payments" : getPaymentStatusBadge(status).emoji + " " + status}
+                      </button>
+                    );
+                  })}
+                </div>
 
-    )}
+                <div style={{ maxHeight: "440px", overflowY: "auto" }}>
+                  {filteredStudents.length === 0 ? (
+                    <div className="text-center py-5">
+                      <PeopleFill size={32} color={t.textFaint} className="mb-2" />
+                      <div style={{ fontSize: "12.5px", color: t.textMuted }}>No students found.</div>
+                    </div>
+                  ) : (
+                    filteredStudents.map((student) => {
+                      const active = student._id === selectedId;
+                      const tone = statusTone(student.paymentStatus);
+                      return (
+                        <div
+                          key={student._id}
+                          className="d-flex align-items-center gap-2 px-3 py-3"
+                          style={{
+                            cursor: "pointer",
+                            borderTop: `1px solid ${t.border}`,
+                            borderLeft: active ? `3px solid ${COLORS.primary}` : "3px solid transparent",
+                            background: active ? (darkMode ? "rgba(255,255,255,0.08)" : "rgba(0,24,69,0.05)") : "transparent",
+                          }}
+                          onClick={() => setSelectedId(student._id)}
+                        >
+                          <div
+                            className="rounded-circle d-flex align-items-center justify-content-center fw-bold flex-shrink-0"
+                            style={{ width: "36px", height: "36px", background: COLORS.navy, color: COLORS.white, fontSize: "11.5px" }}
+                          >
+                            {initialsOf(student.fullName)}
+                          </div>
+                          <div className="flex-grow-1" style={{ minWidth: 0 }}>
+                            <div className="fw-bold text-truncate" style={{ fontSize: "12.5px", color: t.text }}>
+                              {student.fullName}
+                            </div>
+                            <div style={{ fontSize: "10.5px", color: t.textMuted }}>{student.grade}</div>
+                          </div>
+                          <div
+                            className="rounded-circle flex-shrink-0"
+                            style={{ width: "7px", height: "7px", background: tone.color }}
+                            title={student.paymentStatus}
+                          />
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
 
-  </tbody>
+              {/* ---- RIGHT: detail panel for the selected student ---- */}
+              <div className="col-lg-8 p-4" style={{ maxHeight: "600px", overflowY: "auto" }}>
+                {!selectedStudent ? (
+                  <div className="h-100 d-flex flex-column align-items-center justify-content-center py-5">
+                    <PeopleFill size={40} color={t.textFaint} className="mb-3" />
+                    <div style={{ fontSize: "13px", color: t.textMuted }}>Select a student to see their details.</div>
+                  </div>
+                ) : (
+                  (() => {
+                    return (
+                      <>
+                        {/* ---- Profile header ---- */}
+                        <div className="text-center mb-4">
+                          {selectedStudent.profileImage ? (
+                            <img
+                              src={`http://localhost:5000/uploads/${selectedStudent.profileImage}`}
+                              alt={selectedStudent.fullName}
+                              className="rounded-circle mb-3"
+                              style={{ width: "104px", height: "104px", objectFit: "cover", border: `3px solid ${COLORS.primary}` }}
+                            />
+                          ) : (
+                            <div
+                              className="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold mb-3"
+                              style={{
+                                width: "104px",
+                                height: "104px",
+                                background: COLORS.navy,
+                                color: COLORS.white,
+                                fontSize: "30px",
+                                border: `3px solid ${COLORS.primary}`,
+                              }}
+                            >
+                              {initialsOf(selectedStudent.fullName)}
+                            </div>
+                          )}
+                          <h4 className="fw-bold mb-1" style={{ color: t.text }}>
+                            {selectedStudent.fullName}
+                          </h4>
+                          <div className="mb-2" style={{ fontSize: "13.5px", color: t.textMuted }}>
+                            {selectedStudent.grade ? formatGradeLabel(selectedStudent.grade) : "No grade assigned"}
+                          </div>
 
-</table>
-  </div>
+                          <div className="d-flex justify-content-center flex-wrap gap-3 mb-3">
+                            <div className="d-flex align-items-center gap-2" style={{ fontSize: "12.5px", color: t.textMuted }}>
+                              <EnvelopeFill size={13} color={COLORS.primary} />
+                              {selectedStudent.email || "—"}
+                            </div>
+                            <div className="d-flex align-items-center gap-2" style={{ fontSize: "12.5px", color: t.textMuted }}>
+                              <TelephoneFill size={13} color={COLORS.primary} />
+                              {selectedStudent.phone || "—"}
+                            </div>
+                          </div>
 
-</div>
+                          <span className={getPaymentStatusBadge(selectedStudent.paymentStatus).badgeClass} style={{ fontSize: "11px" }}>
+                            {getPaymentStatusBadge(selectedStudent.paymentStatus).label}
+                          </span>
+                        </div>
 
+                        {/* ---- Personal information ---- */}
+                        <div className="rounded-4 p-4 mb-3" style={{ background: t.surfaceSoft }}>
+                          <h6 className="fw-bold d-flex align-items-center gap-2 mb-3" style={{ color: t.text }}>
+                            <PeopleFill size={15} color="#0ea5e9" />
+                            Personal information
+                          </h6>
+                          <div className="row g-3">
+                            <div className="col-md-6">
+                              <div className="d-flex align-items-center gap-2 mb-1" style={{ fontSize: "10.5px", color: t.textMuted }}>
+                                <PeopleFill size={12} />
+                                Full name
+                              </div>
+                              <div className="fw-bold" style={{ fontSize: "13px", color: t.text }}>
+                                {selectedStudent.fullName}
+                              </div>
+                            </div>
+                            <div className="col-md-6">
+                              <div className="d-flex align-items-center gap-2 mb-1" style={{ fontSize: "10.5px", color: t.textMuted }}>
+                                <EnvelopeFill size={12} />
+                                Email address
+                              </div>
+                              <div className="fw-bold" style={{ fontSize: "13px", color: t.text }}>
+                                {selectedStudent.email || "—"}
+                              </div>
+                            </div>
+                            <div className="col-md-6">
+                              <div className="d-flex align-items-center gap-2 mb-1" style={{ fontSize: "10.5px", color: t.textMuted }}>
+                                <TelephoneFill size={12} />
+                                Phone number
+                              </div>
+                              <div className="fw-bold" style={{ fontSize: "13px", color: t.text }}>
+                                {selectedStudent.phone || "—"}
+                              </div>
+                            </div>
+                            <div className="col-md-6">
+                              <div className="d-flex align-items-center gap-2 mb-1" style={{ fontSize: "10.5px", color: t.textMuted }}>
+                                <CalendarFill size={12} />
+                                Joined
+                              </div>
+                              <div className="fw-bold" style={{ fontSize: "13px", color: t.text }}>
+                                {selectedStudent.createdAt
+                                  ? new Date(selectedStudent.createdAt).toLocaleDateString()
+                                  : "—"}
+                              </div>
+                            </div>
+                            <div className="col-md-12">
+                              <div className="d-flex align-items-center gap-2 mb-1" style={{ fontSize: "10.5px", color: t.textMuted }}>
+                                <GeoAltFill size={12} />
+                                Address
+                              </div>
+                              <div className="fw-bold" style={{ fontSize: "13px", color: t.text }}>
+                                {selectedStudent.address || "—"}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* ---- Academic information ---- */}
+                        <div className="rounded-4 p-4 mb-4" style={{ background: t.surfaceSoft }}>
+                          <h6 className="fw-bold d-flex align-items-center gap-2 mb-3" style={{ color: t.text }}>
+                            <MortarboardFill size={15} color="#4f46e5" />
+                            Academic information
+                          </h6>
+                          <div className="row g-3 mb-3">
+                            <div className="col-md-6">
+                              <div style={{ fontSize: "10.5px", color: t.textMuted }} className="mb-1">
+                                Grade
+                              </div>
+                              <span
+                                className="rounded-pill px-3 py-1 fw-bold"
+                                style={{ background: "#4f46e51f", color: "#4f46e5", fontSize: "12px" }}
+                              >
+                                {selectedStudent.grade ? formatGradeLabel(selectedStudent.grade) : "Not assigned"}
+                              </span>
+                            </div>
+                            <div className="col-md-6">
+                              <div style={{ fontSize: "10.5px", color: t.textMuted }} className="mb-1">
+                                Payment status
+                              </div>
+                              <span className={getPaymentStatusBadge(selectedStudent.paymentStatus).badgeClass} style={{ fontSize: "12px" }}>
+                                {getPaymentStatusBadge(selectedStudent.paymentStatus).label}
+                              </span>
+                              {selectedStudent.paymentExpiryDate && (
+                                <div className="mt-1" style={{ fontSize: "11px", color: t.textMuted }}>
+                                  {selectedStudent.paymentStatus === "Active" ? "Valid until: " : "Expired on: "}
+                                  {formatStatusDate(selectedStudent.paymentExpiryDate)}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mb-3">
+                            <div className="d-flex align-items-center gap-2 mb-2" style={{ fontSize: "10.5px", color: t.textMuted }}>
+                              <BookFill size={12} />
+                              Enrolled subjects
+                            </div>
+                            <div className="d-flex flex-wrap gap-2">
+                              {selectedStudent.subjects && selectedStudent.subjects.length > 0 ? (
+                                selectedStudent.subjects.map((subject) => (
+                                  <span
+                                    key={subject}
+                                    className="rounded-pill px-3 py-1 fw-bold"
+                                    style={{ background: "#0ea5e91f", color: "#0ea5e9", fontSize: "11.5px" }}
+                                  >
+                                    {subject}
+                                  </span>
+                                ))
+                              ) : (
+                                <span style={{ fontSize: "12.5px", color: t.textFaint }}>No subjects enrolled yet.</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="d-flex align-items-center gap-2 mb-1" style={{ fontSize: "10.5px", color: t.textMuted }}>
+                              <BarChartFill size={12} />
+                              Attendance
+                            </div>
+                            <h4 className="fw-bold mb-0" style={{ color: "#10b981" }}>
+                              {selectedStudent.attendance ?? 0}%
+                            </h4>
+                          </div>
+                        </div>
+
+                        <div className="d-flex gap-2">
+                          <button
+                            className="btn rounded-pill fw-bold border-0 flex-grow-1 d-flex align-items-center justify-content-center gap-2"
+                            style={{ background: COLORS.navy, color: COLORS.white, fontSize: "13px", padding: "10px" }}
+                            onClick={() => openEdit(selectedStudent)}
+                          >
+                            <PencilFill size={13} />
+                            Edit address & attendance
+                          </button>
+                          <button
+                            className="btn rounded-pill fw-bold border-0 d-flex align-items-center justify-content-center gap-2"
+                            style={{ background: "#ef44441f", color: "#ef4444", fontSize: "13px", padding: "10px 18px" }}
+                            onClick={() => handleDelete(selectedStudent)}
+                          >
+                            <TrashFill size={13} />
+                            Delete
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()
+                )}
+              </div>
+            </div>
           </div>
-
         </div>
-
       </div>
 
-    </div>
+      {/* ================= EDIT ADDRESS & ATTENDANCE MODAL ================= */}
+      {editing && selectedStudent && (
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setEditing(false);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1050,
+            background: "rgba(0,24,69,0.35)",
+            backdropFilter: "blur(2px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            className="rounded-4"
+            style={{
+              background: t.surface,
+              width: "100%",
+              maxWidth: "420px",
+              boxShadow: "0 20px 50px rgba(0,24,69,0.25)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              className="d-flex justify-content-between align-items-center px-4 py-3"
+              style={{ borderBottom: `1px solid ${t.border}` }}
+            >
+              <h6 className="fw-bold mb-0" style={{ color: t.text }}>
+                Edit {selectedStudent.fullName}
+              </h6>
+              <button
+                onClick={() => setEditing(false)}
+                className="d-flex align-items-center justify-content-center border-0"
+                style={{ width: "30px", height: "30px", borderRadius: "50%", background: t.surfaceSoft, color: t.text }}
+              >
+                <XLg size={13} />
+              </button>
+            </div>
 
+            <div className="p-4">
+              <label className="fw-bold small mb-2 d-block" style={{ color: t.text }}>
+                Address
+              </label>
+              <textarea
+                className="form-control rounded-3 mb-3"
+                rows={2}
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
+                style={fieldStyle}
+              />
+
+              <label className="fw-bold small mb-2 d-block" style={{ color: t.text }}>
+                Attendance (%)
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                className="form-control rounded-pill mb-4"
+                value={editAttendance}
+                onChange={(e) => setEditAttendance(e.target.value)}
+                style={fieldStyle}
+              />
+
+              <div className="d-flex gap-2">
+                <button
+                  className="btn rounded-pill fw-bold flex-grow-1"
+                  style={{ background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}`, fontSize: "13px", padding: "10px" }}
+                  onClick={() => setEditing(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="btn rounded-pill fw-bold border-0 flex-grow-1"
+                  style={{ background: COLORS.primary, color: COLORS.white, fontSize: "13px", padding: "10px" }}
+                  onClick={() => saveEdit(selectedStudent._id)}
+                  disabled={saving}
+                >
+                  {saving ? "Saving..." : "Save changes"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -6,10 +6,12 @@ import {
   ChatDots,
   TelephoneX,
 } from "react-bootstrap-icons";
+import { getALBatchLabels } from "../utils/classLevels";
 
 function StudentOnlineClass() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
+  const mockBatch = getALBatchLabels()[1];
 
   return (
     <div
@@ -40,7 +42,7 @@ function StudentOnlineClass() {
                 </p>
 
                 <p>
-                  <strong>Grade:</strong> Grade 12
+                  <strong>Grade:</strong> {mockBatch}
                 </p>
 
                 <p>
@@ -165,7 +167,7 @@ function StudentOnlineClass() {
                     </h2>
 
                     <p>
-                      Combined Mathematics - Grade 12
+                      Combined Mathematics - {mockBatch}
                     </p>
 
                   </div>

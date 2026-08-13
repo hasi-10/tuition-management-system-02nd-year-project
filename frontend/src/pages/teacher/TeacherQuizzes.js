@@ -1,62 +1,100 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate, NavLink } from "react-router-dom";
-import { useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
+import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
+import EditQuizModal from "./EditQuiz";
 import {
-  HouseDoorFill,
-  Book,
-  PersonVideo,
-  Folder,
-  CreditCard,
   Eye,
   Clock,
-  Bell,
-  ChevronDown,
   QuestionCircleFill,
+  ClipboardCheck,
+  Journals,
+  Pencil,
+  Trash,
+  XLg,
+  Plus,
+  Calendar3,
 } from "react-bootstrap-icons";
 
 import API from "../../services/api";
-import logo from "../../assets/image-removebg-preview.png";
-import profile from "../../assets/profile.png";
+import { isALBatch } from "../../utils/classLevels";
+
+// Brand palette — only these four colors are used anywhere in this file.
+// Orange is reserved for the single headline stat and the "Create quiz"
+// action. Navy is used as a real second accent (filled badges/buttons),
+// not just body text. No bootstrap contextual colors (primary/success/
+// purple/info/danger) and no black anywhere.
+const COLORS = {
+  primary: "#FF9204",
+  navy: "#001845",
+  bg: "#F8FAFC",
+  white: "#FFFFFF",
+};
 
 function QuizManagement() {
   const navigate = useNavigate();
-  
 
   const [quizzes, setQuizzes] = useState([]);
-const [selectedGrade, setSelectedGrade] = useState("");
-const [teacher, setTeacher] = useState(null);
+  const [selectedGrade, setSelectedGrade] = useState("");
+  const [selectedClassType, setSelectedClassType] = useState(null);
+  const [teacher, setTeacher] = useState(null);
 
-useEffect(() => {
-  fetchTeacher();
-  fetchQuizzes();
-}, []);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editingQuizId, setEditingQuizId] = useState(null);
+  const [quizMeta, setQuizMeta] = useState({
+    title: "",
+    duration: "",
+    dueDate: "",
+  });
 
-const fetchTeacher = async () => {
-  try {
-    const email = localStorage.getItem("email");
+  useEffect(() => {
+    fetchTeacher();
+  }, []);
 
-    const res = await API.get(
-      `/teachers/email/${email}`
-    );
-
-    setTeacher(res.data);
-
-  } catch (err) {
-    console.log(err);
-  }
-};
-
-  const fetchQuizzes = async () => {
+  const fetchTeacher = async () => {
     try {
-      const teacherId = localStorage.getItem("userId");
+      const email = localStorage.getItem("email");
 
-      const res = await API.get(
-        `/quizzes/teacher/${teacherId}`
-      );
+      if (!email) {
+        console.error("Teacher email is missing");
+        return;
+      }
 
-      setQuizzes(res.data);
+      const res = await API.get(`/teachers/email/${email}`);
+      const teacherData = res.data;
+
+      console.log("Teacher data:", teacherData);
+      console.log("Correct teacher ID:", teacherData._id);
+
+      setTeacher(teacherData);
+      await fetchQuizzes(teacherData._id);
     } catch (err) {
-      console.log(err);
+      console.error(
+        "Failed to fetch teacher:",
+        err.response?.data || err.message
+      );
+    }
+  };
+
+  const fetchQuizzes = async (teacherId) => {
+    try {
+      if (!teacherId) {
+        console.error("Teacher ID is missing");
+        return;
+      }
+
+      console.log("Fetching quizzes for teacher:", teacherId);
+
+      const res = await API.get(`/quizzes/teacher/${teacherId}`);
+      console.log("Teacher quizzes:", res.data);
+
+      setQuizzes(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error(
+        "Failed to fetch quizzes:",
+        err.response?.data || err.message
+      );
+      setQuizzes([]);
     }
   };
 
@@ -64,436 +102,541 @@ const fetchTeacher = async () => {
     const confirmDelete = window.confirm(
       "Are you sure you want to delete this quiz?"
     );
-
     if (!confirmDelete) return;
 
     try {
       await API.delete(`/quizzes/${id}`);
-
-      alert("Quiz Deleted Successfully");
-
-      fetchQuizzes();
+      alert("Quiz deleted successfully");
+      await fetchQuizzes(teacher?._id);
     } catch (err) {
       console.log(err);
-
-      alert("Delete Failed");
+      alert("Delete failed");
     }
   };
 
-const handleGradeSelect = (grade) => {
-  setSelectedGrade(grade);
-}; 
+  const handleGradeSelect = (grade, classType = null) => {
+    setSelectedGrade(grade);
+    setSelectedClassType(classType);
+  };
+
+  const selectedGradeLabel = isALBatch(selectedGrade) ? selectedGrade : `Grade ${selectedGrade}`;
+  const selectedGradeDisplay = selectedClassType
+    ? `${selectedGradeLabel} – ${selectedClassType}`
+    : selectedGradeLabel;
+
+  const filteredQuizzes = quizzes.filter((quiz) => {
+    if (!selectedGrade) return false;
+    const gradeMatches =
+      quiz.grade === selectedGrade || quiz.grade === `Grade ${selectedGrade}`;
+    return gradeMatches && (quiz.classType || null) === (selectedClassType || null);
+  });
+
+  const handleMetaChange = (e) => {
+    setQuizMeta({ ...quizMeta, [e.target.name]: e.target.value });
+  };
+
+  const handleContinueToBuilder = () => {
+    if (!quizMeta.title || !quizMeta.duration || !quizMeta.dueDate) {
+      alert("Please fill in all fields");
+      return;
+    }
+
+    navigate("/teacher/create-quiz", {
+      state: {
+        teacherId: teacher._id,
+        teacherName: teacher.name,
+        subject: teacher.subject,
+        grade: selectedGrade,
+        classType: selectedClassType,
+        title: quizMeta.title,
+        duration: quizMeta.duration,
+        dueDate: quizMeta.dueDate,
+      },
+    });
+
+    setQuizMeta({ title: "", duration: "", dueDate: "" });
+    setShowCreateModal(false);
+  };
+
+  // ---- theme tokens (derived only from navy / orange / white / bg) ----
+  const t = {
+    page: COLORS.bg,
+    surface: COLORS.white,
+    surfaceSoft: COLORS.bg,
+    border: "rgba(0,24,69,0.10)",
+    text: COLORS.navy,
+    textMuted: "rgba(0,24,69,0.55)",
+    textFaint: "rgba(0,24,69,0.35)",
+  };
+
+  const primaryBtn = {
+    background: COLORS.primary,
+    color: COLORS.white,
+    border: "none",
+    boxShadow: "0 6px 16px rgba(255,146,4,0.30)",
+  };
+
+  const navyBtn = {
+    background: COLORS.navy,
+    color: COLORS.white,
+    border: "none",
+  };
+
+  const ghostBtn = {
+    background: t.surfaceSoft,
+    color: t.text,
+    border: `1px solid ${t.border}`,
+  };
+
+  const statCards = [
+    {
+      label: "Total quizzes",
+      value: filteredQuizzes.length,
+      icon: Journals,
+      highlight: true,
+    },
+    {
+      label: "Active quizzes",
+      value: filteredQuizzes.filter((q) => q.status === "Active").length,
+      icon: ClipboardCheck,
+    },
+    {
+      label: "Expired quizzes",
+      value: filteredQuizzes.filter((q) => q.status === "Expired").length,
+      icon: Clock,
+    },
+    {
+      label: "Total questions",
+      value: filteredQuizzes.reduce(
+        (total, quiz) => total + (quiz.questions?.length || 0),
+        0
+      ),
+      icon: QuestionCircleFill,
+    },
+  ];
 
   return (
-    <div
-      className="container-fluid p-0"
-      style={{
-        background: "#eef2f7",
-        minHeight: "100vh",
-      }}
-    >
+    <div className="container-fluid p-0" style={{ background: t.page, minHeight: "100vh" }}>
       <div className="row g-0">
-        {/* Sidebar */}
-
-        <div
-          className="col-lg-3 col-xl-2"
-          style={{
-            background:
-              "linear-gradient(to bottom,#001a70,#0033cc)",
-            minHeight: "100vh",
-          }}
-        >
-          <div className="text-center py-4">
-            <img
-              src={logo}
-              alt=""
-              style={{ width: "180px" }}
-            />
-          </div>
-
-          <div className="px-3">
-            <NavLink
-              to="/teacher-dashboard"
-              className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-            >
-              <HouseDoorFill className="me-2" />
-              Dashboard
-            </NavLink>
-
-            <button className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3">
-              <Book className="me-2" />
-              My Classes
-            </button>
-
-            <button className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3">
-              <PersonVideo className="me-2" />
-              Students
-            </button>
-
-            <button className="btn btn-light fw-bold w-100 text-start rounded-4 mb-3 p-3">
-              Quiz Management
-            </button>
-
-            <button className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3">
-              <Folder className="me-2" />
-              Study Materials
-            </button>
-
-            <button className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3">
-              <CreditCard className="me-2" />
-              Payments
-            </button>
-          </div>
+        {/* SIDEBAR */}
+        <div className="col-lg-2">
+          <TeacherSidebar />
         </div>
 
         {/* Main */}
-
         <div className="col">
-          <div className="bg-white shadow-sm px-5 py-3 d-flex justify-content-between align-items-center">
-            <div>
-              <h2 className="fw-bold mb-0">
-                Welcome back, Teacher
-              </h2>
-
-              <small className="text-muted">
-                Manage your tuition classes efficiently
-              </small>
-            </div>
-
-            <div className="d-flex align-items-center">
-              <Bell size={22} className="me-4" />
-
-              <img
-                src={profile}
-                alt="Profile"
-                style={{
-                  width: "55px",
-                  height: "55px",
-                  borderRadius: "50%",
-                  objectFit: "cover",
-                }}
-              />
-
-              <div className="ms-3">
-                <h5 className="fw-bold mb-0">
-                  User
-                </h5>
-              </div>
-
-              <ChevronDown className="ms-3" />
-            </div>
-          </div>
+          <TeacherTopNavbar
+            title="Quiz management"
+            subtitle="Create and manage quizzes and assessments"
+          />
 
           <div className="p-4">
-
-            <h1 className="fw-bold">
-              Quiz Management
-            </h1>
-
-            <p className="text-muted">
-              Create and manage quizzes and
-              assessments
-            </p>
-
-            
-
-            <div className="row mb-4">
-              <div className="col-md-3">
-
-
-
-                <div className="card border-0 rounded-5 p-4 bg-primary text-white">
-                  <h4>Total Quizzes</h4>
-                  <h1 className="fw-bold">
-                    {quizzes.length}
-                  </h1>
-                  <h5>All time</h5>
-                </div>
-              </div>
-
-              <div className="col-md-3">
-                <div className="card border-0 rounded-5 p-4 bg-success text-white">
-                  <h4>Active Quizzes</h4>
-                  <h1 className="fw-bold">
-                    {
-  quizzes.filter(
-    (quiz) => quiz.status === "Active"
-  ).length
-}
-                  </h1>
-                  <h5>Currently open</h5>
-                </div>
-              </div>
-
-              <div className="col-md-3">
-                <div
-  className="card border-0 rounded-5 p-4 text-white"
-  style={{ background: "#6f42c1" }}
->
-                  <h4>Expired Quizzes</h4>
-                  <h1 className="fw-bold">
-{
-  quizzes.filter(
-    (quiz) => quiz.status === "Expired"
-  ).length
-}
-                  </h1>
-
-<h5>No longer available</h5>
-                </div>
-              </div>
-
-              <div className="col-md-3">
-                <div className="card border-0 rounded-5 p-4 bg-info text-white">
-                  <h4>Total Questions</h4>
-
-                  <h1 className="fw-bold">
-                    {quizzes.reduce(
-                      (total, quiz) =>
-                        total +
-                        (quiz.questions?.length || 0),
-                      0
-                    )}
-                  </h1>
-
-                  <h5>All quizzes</h5>
-                </div>
-              </div>
-
-
-            </div>
-
-{/* GRADE FILTERS */}
-
-<div className="mb-4 d-flex flex-wrap gap-2">
-
-  {teacher?.grades?.length > 0 ? (
-
-    teacher.grades.map((grade) => (
-
-      <button
-        key={grade}
-        className={`btn rounded-pill px-4 fw-bold ${
-          selectedGrade === grade
-            ? "btn-primary"
-            : "btn-outline-primary"
-        }`}
-        onClick={() => handleGradeSelect(grade)}
-      >
-        {grade}
-      </button>
-
-    ))
-
-  ) : (
-
-    <div className="alert alert-warning rounded-4">
-      No grades have been assigned to your profile yet.
-    </div>
-
-  )}
-
-</div>
-
-
-            <div className="mb-4">
-<button
-  className="btn btn-warning rounded-pill px-4 me-3 fw-bold"
-  disabled={!selectedGrade}
-  onClick={() =>
-    navigate("/teacher/create-quiz", {
-      state: {
-   grade: selectedGrade,
-   subject: teacher?.subject,
-},
-    })
-  }
->
-  Create Quiz
-</button>
-
-{!selectedGrade && (
-  <div className="alert alert-info rounded-4 mt-3">
-    Please select a grade first to create or manage quizzes.
-  </div>
-)}
-
-
-            </div>
-            {quizzes
-             .filter(
-  (quiz) =>
-    selectedGrade &&
-    quiz.grade === selectedGrade
-)
-              .map((quiz) => (
-                <div
-                  key={quiz._id}
-                  className="card border-0 shadow rounded-5 p-4 mb-4"
-                >
-                  <h2 className="fw-bold">
-                    {quiz.title}
-                  </h2>
-                  {quiz.status === "Expired" && (
-  <div className="alert alert-danger mt-3">
-    This quiz has expired.
-    Students can no longer attempt it.
-  </div>
-)}
-
-                  <div className="mb-3">
-<span
-  className={`badge me-2 ${
-    quiz.status === "Expired"
-      ? "bg-danger"
-      : "bg-success"
-  }`}
->
-  {quiz.status}
-</span>
-
-                    <span className="badge bg-secondary">
-                      {quiz.grade}
-                    </span>
-                  </div>
-
-                  <p className="text-muted">
-                    Subject - {quiz.subject}
-                  </p>
-
-                  <div className="row mb-3">
-                    <div className="col-md-4">
-                      <QuestionCircleFill className="me-2" />
-                      {quiz.questions?.length || 0}
-                      {" "}Questions
-                    </div>
-
-                    <div className="col-md-4">
-                      <Clock className="me-2" />
-                      {quiz.duration || 0}
-                      {" "}Minutes
-                    </div>
-                  </div>
-
+            {/* ================= STAT STRIP ================= */}
+            <div className="row g-3 mb-4">
+              {statCards.map((card, i) => (
+                <div className="col-6 col-lg-3" key={i}>
                   <div
-                    className="rounded-pill px-4 py-3 d-flex justify-content-between mb-3"
+                    className="rounded-4 p-3 h-100"
                     style={{
-                      background: "#e8edf8",
+                      background: card.highlight ? COLORS.primary : t.surface,
+                      border: card.highlight ? "none" : `1px solid ${t.border}`,
                     }}
                   >
-                    <div>
-                      {quiz.questions?.length || 0}
-                      {" "}Questions
+                    <div
+                      className="d-flex align-items-center justify-content-center rounded-circle mb-3"
+                      style={{
+                        width: "36px",
+                        height: "36px",
+                        background: card.highlight
+                          ? "rgba(255,255,255,0.20)"
+                          : t.surfaceSoft,
+                      }}
+                    >
+                      <card.icon
+                        size={16}
+                        color={card.highlight ? COLORS.white : COLORS.navy}
+                      />
                     </div>
-
-                    <div>
-                      Due:{" "}
-                      {quiz.dueDate?.split("T")[0]}
+                    <div
+                      style={{
+                        fontSize: "11.5px",
+                        fontWeight: 600,
+                        color: card.highlight ? "rgba(255,255,255,0.85)" : t.textMuted,
+                      }}
+                      className="mb-1"
+                    >
+                      {card.label}
                     </div>
-                  </div>
-{/* Quiz Statistics */}
-
-<div className="card bg-light border-0 rounded-4 p-3 mb-4">
-
-  <h6 className="fw-bold mb-3">
-    📊 Quiz Statistics
-  </h6>
-
-  <div className="row">
-
-    <div className="col-6 mb-2">
-      <strong>Attempts</strong>
-    </div>
-
-    <div className="col-6 text-end">
-      0
-    </div>
-
-    <div className="col-6 mb-2">
-      <strong>Average Marks</strong>
-    </div>
-
-    <div className="col-6 text-end">
-      --
-    </div>
-
-    <div className="col-6 mb-2">
-      <strong>Highest Marks</strong>
-    </div>
-
-    <div className="col-6 text-end">
-      --
-    </div>
-
-    <div className="col-6">
-      <strong>Lowest Marks</strong>
-    </div>
-
-    <div className="col-6 text-end">
-      --
-    </div>
-
-  </div>
-
-</div>
-                  <div className="row g-3">
-                    <div className="col-md-6">
-                      <button
-                        className="btn btn-light border w-100 rounded-pill py-3"
-                        onClick={() =>
-                          navigate(
-                            `/teacher/view-quiz/${quiz._id}`
-                          )
-                        }
-                      >
-                        <Eye className="me-2" />
-                        View Quiz
-                      </button>
-                    </div>
-
-                    <div className="col-md-6">
-                      <button
-                        className="btn btn-light border w-100 rounded-pill py-3"
-                        onClick={() =>
-                          navigate(
-                            `/teacher/submissions/${quiz._id}`
-                          )
-                        }
-                      >
-                        Submissions
-                      </button>
-                    </div>
-
-                    <div className="col-md-6">
-<button
-  className="btn btn-outline-secondary w-100 rounded-pill py-3"
-  disabled={quiz.status === "Expired"}
-  onClick={() =>
-    navigate(`/teacher/edit-quiz/${quiz._id}`)
-  }
->
-  {quiz.status === "Expired"
-    ? "Expired"
-    : "Edit"}
-</button>
-                    </div>
-
-                    <div className="col-md-6">
-                      <button
-                        className="btn btn-outline-danger w-100 rounded-pill py-3"
-                        onClick={() =>
-                          handleDelete(quiz._id)
-                        }
-                      >
-                        Delete
-                      </button>
+                    <div
+                      className="fw-bold"
+                      style={{
+                        fontSize: "22px",
+                        color: card.highlight ? COLORS.white : t.text,
+                      }}
+                    >
+                      {card.value}
                     </div>
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* ================= GRADE FILTERS ================= */}
+            <div className="mb-3 d-flex flex-wrap gap-2">
+              {teacher?.grades?.length > 0 &&
+                teacher.grades.map((grade) => {
+                  const active = selectedGrade === grade && !selectedClassType;
+                  return (
+                    <button
+                      key={grade}
+                      className="btn rounded-pill px-4 fw-bold border-0"
+                      style={{
+                        fontSize: "13px",
+                        padding: "8px 20px",
+                        ...(active ? primaryBtn : ghostBtn),
+                      }}
+                      onClick={() => handleGradeSelect(grade)}
+                    >
+                      Grade {grade}
+                    </button>
+                  );
+                })}
+              {teacher?.alBatches?.length > 0 &&
+                teacher.alBatches.map((batch) =>
+                  (batch.classTypes || []).map((classType) => {
+                    const grade = `${batch.batchYear} A/L Batch`;
+                    const active = selectedGrade === grade && selectedClassType === classType;
+                    return (
+                      <button
+                        key={`${grade}-${classType}`}
+                        className="btn rounded-pill px-4 fw-bold border-0"
+                        style={{
+                          fontSize: "13px",
+                          padding: "8px 20px",
+                          ...(active ? primaryBtn : ghostBtn),
+                        }}
+                        onClick={() => handleGradeSelect(grade, classType)}
+                      >
+                        {grade} – {classType}
+                      </button>
+                    );
+                  })
+                )}
+              {!(teacher?.grades?.length > 0) && !(teacher?.alBatches?.length > 0) && (
+                <div
+                  className="rounded-4 px-4 py-3 w-100"
+                  style={{ background: t.surfaceSoft, color: t.textMuted, fontSize: "13px" }}
+                >
+                  No grades have been assigned to your profile yet.
+                </div>
+              )}
+            </div>
+
+            {/* ================= GRADE ACTION BAR ================= */}
+            <div
+              className="rounded-4 p-4 mb-4"
+              style={{ background: t.surface, border: `1px solid ${t.border}` }}
+            >
+              {selectedGrade ? (
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                  <div>
+                    <h6 className="fw-bold mb-1" style={{ color: t.text }}>
+                      Grade: {selectedGradeDisplay}
+                    </h6>
+                    <small style={{ color: t.textMuted }}>
+                      Create or manage quizzes for this grade.
+                    </small>
+                  </div>
+                  <button
+                    className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                    style={{ ...primaryBtn, fontSize: "13px", padding: "10px 22px" }}
+                    onClick={() => setShowCreateModal(true)}
+                  >
+                    <Plus size={15} />
+                    Create quiz
+                  </button>
+                </div>
+              ) : (
+                <div style={{ color: t.textMuted, fontSize: "13px" }}>
+                  Select a grade above to create or manage quizzes.
+                </div>
+              )}
+            </div>
+
+            {/* ================= QUIZ LIST ================= */}
+            {filteredQuizzes.map((quiz) => {
+              const isExpired = quiz.status === "Expired";
+              return (
+                <div
+                  key={quiz._id}
+                  className="rounded-4 p-4 mb-3"
+                  style={{ background: t.surface, border: `1px solid ${t.border}` }}
+                >
+                  <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                    <div>
+                      <div className="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                        <h5 className="fw-bold mb-0" style={{ color: t.text }}>
+                          {quiz.title}
+                        </h5>
+                        <span
+                          className="rounded-pill px-3 py-1 fw-bold"
+                          style={{
+                            background: isExpired ? t.surfaceSoft : COLORS.navy,
+                            color: isExpired ? t.textFaint : COLORS.white,
+                            fontSize: "10.5px",
+                          }}
+                        >
+                          {quiz.status}
+                        </span>
+                        <span
+                          className="rounded-pill px-3 py-1 fw-bold"
+                          style={{ background: t.surfaceSoft, color: t.textMuted, fontSize: "10.5px" }}
+                        >
+                          {quiz.grade}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "13px", color: t.textMuted }}>
+                        Subject &middot; {quiz.subject}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isExpired && (
+                    <div
+                      className="rounded-4 px-3 py-2 mb-3"
+                      style={{
+                        background: t.surfaceSoft,
+                        color: t.textMuted,
+                        fontSize: "12.5px",
+                      }}
+                    >
+                      This quiz has expired. Students can no longer attempt it.
+                    </div>
+                  )}
+
+                  {/* Quick facts */}
+                  <div className="d-flex flex-wrap gap-3 mb-3" style={{ fontSize: "12.5px", color: t.textMuted }}>
+                    <span className="d-flex align-items-center gap-1">
+                      <QuestionCircleFill size={13} />
+                      {quiz.questions?.length || 0} questions
+                    </span>
+                    <span className="d-flex align-items-center gap-1">
+                      <Clock size={13} />
+                      {quiz.duration || 0} minutes
+                    </span>
+                    <span className="d-flex align-items-center gap-1">
+                      <Calendar3 size={13} />
+                      Due {quiz.dueDate?.split("T")[0] || "-"}
+                    </span>
+                  </div>
+
+                  {/* Performance mini stats — only shown once the quiz actually has attempts */}
+                  {quiz.attemptsCount > 0 ? (
+                    <div
+                      className="rounded-4 p-3 mb-3 row g-2 text-center"
+                      style={{ background: t.surfaceSoft }}
+                    >
+                      {[
+                        { label: "Attempts", value: quiz.attemptsCount },
+                        { label: "Average", value: `${quiz.averageScore ?? "--"}%` },
+                        { label: "Highest", value: `${quiz.highestScore ?? "--"}%` },
+                        { label: "Lowest", value: `${quiz.lowestScore ?? "--"}%` },
+                      ].map((s, i) => (
+                        <div className="col-6 col-md-3" key={i}>
+                          <div style={{ fontSize: "10.5px", color: t.textFaint }} className="mb-1">
+                            {s.label}
+                          </div>
+                          <div className="fw-bold" style={{ fontSize: "15px", color: t.text }}>
+                            {s.value}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div
+                      className="rounded-4 px-3 py-2 mb-3"
+                      style={{ background: t.surfaceSoft, color: t.textFaint, fontSize: "12px" }}
+                    >
+                      No attempts yet — stats will show up once students take this quiz.
+                    </div>
+                  )}
+
+                  {/* Actions */}
+                  <div className="d-flex flex-wrap gap-2">
+                    <button
+                      className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                      style={{ ...navyBtn, fontSize: "12.5px", padding: "9px 18px" }}
+                      onClick={() => navigate(`/teacher/view-quiz/${quiz._id}`)}
+                    >
+                      <Eye size={14} />
+                      View quiz
+                    </button>
+
+                    <button
+                      className="btn rounded-pill fw-bold border-0"
+                      style={{ ...navyBtn, fontSize: "12.5px", padding: "9px 18px" }}
+                      onClick={() => navigate(`/teacher/submissions/${quiz._id}`)}
+                    >
+                      Submissions
+                    </button>
+
+                    <button
+                      className="btn rounded-pill fw-bold d-flex align-items-center gap-2"
+                      style={{ ...ghostBtn, fontSize: "12.5px", padding: "9px 18px" }}
+                      disabled={isExpired}
+                      onClick={() => setEditingQuizId(quiz._id)}
+                    >
+                      <Pencil size={13} />
+                      {isExpired ? "Expired" : "Edit"}
+                    </button>
+
+                    <button
+                      className="btn rounded-pill fw-bold d-flex align-items-center gap-2"
+                      style={{ ...ghostBtn, fontSize: "12.5px", padding: "9px 18px" }}
+                      onClick={() => handleDelete(quiz._id)}
+                    >
+                      <Trash size={13} />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
+
+      {/* ================= CREATE QUIZ MODAL ================= */}
+      {showCreateModal && (
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowCreateModal(false);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1050,
+            background: "rgba(0,24,69,0.35)",
+            backdropFilter: "blur(2px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            className="rounded-4"
+            style={{
+              background: COLORS.white,
+              width: "100%",
+              maxWidth: "480px",
+              boxShadow: "0 20px 50px rgba(0,24,69,0.25)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              className="d-flex justify-content-between align-items-center px-4 py-3"
+              style={{ borderBottom: `1px solid ${t.border}` }}
+            >
+              <div>
+                <h6 className="fw-bold mb-0" style={{ color: t.text }}>
+                  Create quiz
+                </h6>
+                <small style={{ color: t.textMuted }}>
+                  {selectedGradeDisplay} &middot; {teacher?.subject}
+                </small>
+              </div>
+              <button
+                onClick={() => setShowCreateModal(false)}
+                className="d-flex align-items-center justify-content-center border-0"
+                style={{
+                  width: "32px",
+                  height: "32px",
+                  borderRadius: "50%",
+                  background: t.surfaceSoft,
+                  color: t.text,
+                }}
+              >
+                <XLg size={14} />
+              </button>
+            </div>
+
+            <div className="p-4">
+              <div className="mb-3">
+                <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                  Quiz title
+                </label>
+                <input
+                  type="text"
+                  className="form-control rounded-pill"
+                  name="title"
+                  value={quizMeta.title}
+                  onChange={handleMetaChange}
+                  placeholder="e.g. Algebra Basics"
+                  style={{ background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` }}
+                />
+              </div>
+
+              <div className="row g-3 mb-4">
+                <div className="col-6">
+                  <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                    Duration (minutes)
+                  </label>
+                  <input
+                    type="number"
+                    className="form-control rounded-pill"
+                    name="duration"
+                    value={quizMeta.duration}
+                    onChange={handleMetaChange}
+                    placeholder="20"
+                    style={{ background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` }}
+                  />
+                </div>
+                <div className="col-6">
+                  <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                    Due date
+                  </label>
+                  <input
+                    type="date"
+                    className="form-control rounded-pill"
+                    name="dueDate"
+                    value={quizMeta.dueDate}
+                    onChange={handleMetaChange}
+                    style={{ background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` }}
+                  />
+                </div>
+              </div>
+
+              <div className="d-flex gap-2">
+                <button
+                  className="btn rounded-pill fw-bold border-0 flex-grow-1"
+                  style={primaryBtn}
+                  onClick={handleContinueToBuilder}
+                >
+                  Continue to questions
+                </button>
+                <button
+                  className="btn rounded-pill fw-bold flex-grow-1"
+                  style={ghostBtn}
+                  onClick={() => setShowCreateModal(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <EditQuizModal
+        show={!!editingQuizId}
+        quizId={editingQuizId}
+        onClose={() => setEditingQuizId(null)}
+        onUpdated={() => {
+          setEditingQuizId(null);
+          fetchQuizzes(teacher?._id);
+        }}
+      />
     </div>
   );
 }

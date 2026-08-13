@@ -3,7 +3,8 @@ import { useNavigate, useLocation } from "react-router-dom";
 import logo from "../assets/image-removebg-preview.png";
 import axios from "axios";
 import API from "../services/api";
-import { olTeachers, alTeachers } from "../data/teachers";
+import GradeFilterSelect from "../components/GradeFilterSelect";
+import { isALBatch, batchYearOf } from "../utils/classLevels";
 
 import {
   HouseDoorFill,
@@ -47,9 +48,33 @@ function BankSlipUpload() {
     month: "",
   });
 
-  const [teacherList, setTeacherList] = React.useState([]);
+  const [allTeachers, setAllTeachers] = React.useState([]);
   const [selectedTeachers, setSelectedTeachers] = React.useState([]);
   const [selectedFile, setSelectedFile] = React.useState(null);
+
+  React.useEffect(() => {
+    API.get("/teachers")
+      .then((res) => setAllTeachers(res.data || []))
+      .catch((err) => console.log(err));
+  }, []);
+
+  const teacherList = React.useMemo(() => {
+    const grade = formData.grade;
+    if (!grade) return [];
+
+    if (isALBatch(grade)) {
+      if (!formData.classType) return [];
+      const batchYear = batchYearOf(grade);
+      return allTeachers.filter((t) =>
+        (t.alBatches || []).some(
+          (b) => b.batchYear === batchYear && (b.classTypes || []).includes(formData.classType)
+        )
+      );
+    }
+
+    const bareGrade = grade.replace("Grade ", "");
+    return allTeachers.filter((t) => (t.grades || []).includes(bareGrade));
+  }, [allTeachers, formData.grade, formData.classType]);
 
   // Auto Fill Details
   React.useEffect(() => {
@@ -106,6 +131,7 @@ function BankSlipUpload() {
       data.append("subject", formData.subject);
       data.append("teacher", formData.teacher);
       data.append("grade", formData.grade);
+      data.append("classType", formData.classType || "");
       data.append("month", formData.month);
       data.append("file", selectedFile);
 
@@ -374,43 +400,39 @@ navigate("/studentdashboard");
                   <div className="col-md-6">
 
                     <label className="form-label fw-bold">
-                      Class Type
+                      Grade
                     </label>
 
-                    <select
-                      className="form-select form-select-lg"
-                      value={formData.classType}
-                      onChange={(e) => {
+                    {fromTeacher ? (
 
-                        const type = e.target.value;
-
-                        setFormData({
-                          ...formData,
-                          classType: type
-                        });
-
-                        if (type === "OL") {
-                          setTeacherList(olTeachers);
-                        } else {
-                          setTeacherList(alTeachers);
+                      <input
+                        type="text"
+                        className="form-control form-control-lg"
+                        value={
+                          formData.classType
+                            ? `${formData.grade} – ${formData.classType}`
+                            : formData.grade
                         }
+                        readOnly
+                      />
 
-                      }}
-                    >
+                    ) : (
 
-                      <option value="">
-                        Select Class Type
-                      </option>
+                      <GradeFilterSelect
+                        value={formData.grade}
+                        onChange={(grade) =>
+                          setFormData({ ...formData, grade, classType: "" })
+                        }
+                        classType={formData.classType}
+                        onClassTypeChange={(classType) =>
+                          setFormData({ ...formData, classType })
+                        }
+                        format="label"
+                        placeholder="Select Grade"
+                        className="form-select form-select-lg mb-2"
+                      />
 
-                      <option value="OL">
-                        O/L
-                      </option>
-
-                      <option value="AL">
-                        A/L
-                      </option>
-
-                    </select>
+                    )}
 
                   </div>
 
@@ -472,48 +494,6 @@ navigate("/studentdashboard");
                       ))}
 
                     </div>
-
-                  </div>
-
-                  <div className="col-md-6">
-
-                    <label className="form-label fw-bold">
-                      Grade
-                    </label>
-
-                    {fromTeacher ? (
-
-                      <input
-                        type="text"
-                        className="form-control form-control-lg"
-                        value={formData.grade}
-                        readOnly
-                      />
-
-                    ) : (
-
-                      <select
-                        className="form-select form-select-lg"
-                        value={formData.grade}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            grade: e.target.value,
-                          })
-                        }
-                      >
-                        <option value="">Select Grade</option>
-                        <option>Grade 6</option>
-                        <option>Grade 7</option>
-                        <option>Grade 8</option>
-                        <option>Grade 9</option>
-                        <option>Grade 10</option>
-                        <option>Grade 11</option>
-                        <option>Grade 12</option>
-                        <option>Grade 13</option>
-                      </select>
-
-                    )}
 
                   </div>
 

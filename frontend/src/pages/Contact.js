@@ -3,6 +3,7 @@ import API from "../services/api";
 import React from "react";
 import { useNavigate, NavLink } from "react-router-dom";
 import logo from "../assets/image-removebg-preview.png";
+import Footer from "../components/Footer";
 import {
   FaPhoneAlt,
   FaEnvelope,
@@ -63,7 +64,7 @@ function Contact() {
   return (
     <div
       style={{
-        background: "linear-gradient(to bottom,#001a70,#0033cc)",
+        background: "#ffffff",
         minHeight: "100vh",
       }}
     >
@@ -100,17 +101,11 @@ function Contact() {
 
       <button
         className="btn btn-link text-dark text-decoration-none me-3"
-        onClick={() => navigate("/ourlecturers")}
+        onClick={() => navigate("/allteachers")}
       >
         Our Lecturers
       </button>
 
-      <button
-        className="btn btn-link text-dark text-decoration-none"
-        onClick={() => navigate("/timetable")}
-      >
-        Timetable
-      </button>
 
     </div>
 
@@ -137,18 +132,26 @@ function Contact() {
 
       {/* Heading */}
 
-      <div className="container text-center text-white mt-4">
+<div className="container text-center mt-4">
 
-        <h1
-          className="fw-bold"
-          style={{ fontSize: "70px" }}
-        >
-          Contact Us
-        </h1>
+  <h1
+    className="fw-bold"
+    style={{
+      fontSize: "70px",
+      color: "black",
+    }}
+  >
+    Contact Us
+  </h1>
 
-        <h3 className="fw-normal mt-3">
-          We're here to help you on your learning journey.
-        </h3>
+  <h3
+    className="fw-normal mt-3"
+    style={{ color: "black" }}
+  >
+    We're here to help you on your learning journey.
+  </h3>
+
+
 
         <div
           className="mx-auto mt-3"
@@ -178,7 +181,7 @@ function Contact() {
 
                 <h1
                   className="fw-bold"
-                  style={{ color: "#0026a3" }}
+                  style={{ color: "#000000" }}
                 >
                   Get In Touch
                 </h1>
@@ -194,7 +197,7 @@ function Contact() {
 
                 <p
                   className="fw-semibold"
-                  style={{ color: "#002b80" }}
+                  style={{ color: "#000000" }}
                 >
                   Have questions or need support?
                   Reach out to us anytime.
@@ -213,7 +216,7 @@ function Contact() {
                   >
                     <FaPhoneAlt
                       size={35}
-                      color="#0026a3"
+                      color="#000000"
                     />
                   </div>
 
@@ -221,7 +224,7 @@ function Contact() {
 
                     <h4
                       className="fw-bold"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Phone Number
                     </h4>
@@ -245,7 +248,7 @@ function Contact() {
                   >
                     <FaEnvelope
                       size={35}
-                      color="#0026a3"
+                      color="#000000"
                     />
                   </div>
 
@@ -253,12 +256,12 @@ function Contact() {
 
                     <h4
                       className="fw-bold"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Email Address
                     </h4>
 
-                    <h5>rotary.rihe@gmail.com</h5>
+                    <h5>o'guru@gmail.com</h5>
 
                   </div>
 
@@ -282,7 +285,7 @@ function Contact() {
 
                 <h1
                   className="fw-bold"
-                  style={{ color: "#0026a3" }}
+                  style={{ color: "#000000" }}
                 >
                   Send Us a Message
                 </h1>
@@ -293,7 +296,7 @@ function Contact() {
 
                     <label
                       className="fw-bold mb-2"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Your Address *
                     </label>
@@ -313,7 +316,7 @@ function Contact() {
 
                     <label
                       className="fw-bold mb-2"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Your Email *
                     </label>
@@ -332,7 +335,7 @@ function Contact() {
 
                     <label
                       className="fw-bold mb-2"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Name *
                     </label>
@@ -352,7 +355,7 @@ function Contact() {
 
                     <label
                       className="fw-bold mb-2"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Subject *
                     </label>
@@ -371,7 +374,7 @@ function Contact() {
 
                     <label
                       className="fw-bold mb-2"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Teacher Name
                     </label>
@@ -391,7 +394,7 @@ function Contact() {
 
                     <label
                       className="fw-bold mb-2"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Telephone No
                     </label>
@@ -411,7 +414,7 @@ function Contact() {
 
                     <label
                       className="fw-bold mb-2"
-                      style={{ color: "#0026a3" }}
+                      style={{ color: "#000000" }}
                     >
                       Message *
                     </label>
@@ -457,76 +460,7 @@ function Contact() {
 
       {/* Footer */}
 
-      <div
-        className="py-4"
-        style={{
-          background: "#001a70",
-        }}
-      >
-
-        <div className="container">
-
-          <div className="row align-items-center text-center text-white">
-
-            <div className="col-lg-3 mb-3 mb-lg-0">
-
-            <img
-            src={logo}
-            alt="logo"
-            style={{ height: "80px" }}
-            />
-
-            </div>
-
-            <div className="col-lg-3 mb-3 mb-lg-0">
-
-              <FaPhoneAlt size={30} className="me-3" />
-
-              <span className="fs-3">
-                0112 820 095
-              </span>
-
-            </div>
-
-            <div className="col-lg-3 mb-3 mb-lg-0">
-
-              <FaEnvelope size={30} className="me-3" />
-
-              <span className="fs-4">
-                rotary.rihe@gmail.com
-              </span>
-
-            </div>
-
-            <div className="col-lg-3">
-
-              <button className="btn btn-primary rounded-circle me-2">
-                <FaFacebookF />
-              </button>
-
-              <button className="btn btn-danger rounded-circle me-2">
-                <FaInstagram />
-              </button>
-
-              <button className="btn btn-success rounded-circle me-2">
-                <FaWhatsapp />
-              </button>
-
-              <button className="btn btn-danger rounded-circle me-2">
-                <FaYoutube />
-              </button>
-
-              <button className="btn btn-primary rounded-circle">
-                <FaGlobe />
-              </button>
-
-            </div>
-
-          </div>
-
-        </div>
-
-      </div>
+<Footer />
 
     </div>
   );

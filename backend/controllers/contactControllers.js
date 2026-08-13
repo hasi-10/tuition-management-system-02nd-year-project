@@ -1,6 +1,9 @@
 const Contact = require("../models/Contact");
 
 const createContact = async (req, res) => {
+  console.log("========== CONTACT HIT ==========");
+  console.log(req.body);
+
   try {
     const {
       address,

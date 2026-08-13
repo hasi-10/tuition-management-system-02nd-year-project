@@ -1,6 +1,129 @@
 const express = require("express");
 const router = express.Router();
+
 const Teacher = require("../../models/Teacher/teacher");
+const Enrollment = require("../../models/Enrollment/enrollment");
+const User = require("../../models/User");
+const upload = require("../../middleware/upload");
+const { isALBatch, batchYearOf } = require("../../utils/classLevels");
+const { syncCoursesForTeacher } = require("../../utils/courseSync");
+const {
+  getAuthUrl,
+  getTokensFromCode,
+  getGoogleAccountEmail,
+} = require("../../config/googleAuth");
+
+// =========================
+// GOOGLE CALENDAR CONNECT (real Meet links)
+// =========================
+router.get("/:teacherId/google/connect", (req, res) => {
+  res.redirect(getAuthUrl(req.params.teacherId));
+});
+
+router.get("/google/callback", async (req, res) => {
+  console.log("[Google OAuth] Step 1/5: callback reached", {
+    hasCode: Boolean(req.query.code),
+    state: req.query.state,
+  });
+
+  try {
+    const { code, state: teacherId } = req.query;
+
+    if (!code) {
+      throw new Error("No authorization code in callback query params — Google did not send one.");
+    }
+    if (!teacherId) {
+      throw new Error("No teacherId in the OAuth state param — cannot know which teacher to update.");
+    }
+
+    const { accessToken, refreshToken, expiryDate } = await getTokensFromCode(code);
+    console.log("[Google OAuth] Step 2/5: tokens received", {
+      hasAccessToken: Boolean(accessToken),
+      hasRefreshToken: Boolean(refreshToken),
+      expiryDate,
+    });
+
+    if (!refreshToken) {
+      // Google only issues a refresh token on the first consent (or when
+      // prompt=consent forces re-consent, which getAuthUrl already sets) —
+      // if it's still missing here, the connection can't be persisted
+      // usefully, since there'd be nothing to mint future access tokens
+      // from.
+      console.log(
+        "[Google OAuth] WARNING: no refresh_token returned by Google. " +
+        "This happens if the app wasn't forced to re-prompt for consent. " +
+        "Revoke the app's access at https://myaccount.google.com/permissions and reconnect."
+      );
+    }
+
+    const email = await getGoogleAccountEmail({ accessToken, refreshToken, expiryDate });
+    console.log("[Google OAuth] Step 3/5: Google profile fetched", { email });
+
+    const teacher = await Teacher.findById(teacherId);
+    console.log("[Google OAuth] Step 4/5: teacher lookup", {
+      teacherId,
+      found: Boolean(teacher),
+    });
+
+    if (!teacher) {
+      throw new Error(`No Teacher document found for id "${teacherId}" (from OAuth state param).`);
+    }
+
+    teacher.googleConnected = true;
+    teacher.googleEmail = email;
+    teacher.googleAccessToken = accessToken;
+    if (refreshToken) teacher.googleRefreshToken = refreshToken;
+    // Nested mirror — this is what the scheduling logic actually reads.
+    teacher.googleCalendar = {
+      connected: true,
+      refreshToken: refreshToken || teacher.googleRefreshToken || "",
+      email,
+    };
+
+    await teacher.save();
+    console.log("[Google OAuth] Step 5/5: teacher updated successfully", { teacherId, email });
+
+    res.redirect("http://localhost:3000/teacher-my-profile?googleConnected=true");
+  } catch (err) {
+    console.log("[Google OAuth] FAILED:", err.message);
+    console.log("[Google OAuth] Full error:", err);
+    if (err.response?.data) {
+      console.log("[Google OAuth] Google API error response:", err.response.data);
+    }
+    res.redirect("http://localhost:3000/teacher-my-profile?googleConnected=false");
+  }
+});
+
+router.post("/:teacherId/google/disconnect", async (req, res) => {
+  try {
+    await Teacher.findByIdAndUpdate(req.params.teacherId, {
+      googleConnected: false,
+      googleEmail: "",
+      googleAccessToken: "",
+      googleRefreshToken: "",
+      googleCalendar: { connected: false, refreshToken: "", email: "" },
+    });
+    res.json({ success: true });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// =========================
+// UPLOAD PROFILE IMAGE
+// =========================
+router.post("/upload", upload.single("profileImage"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: "No file uploaded" });
+    }
+
+    res.json({ success: true, image: req.file.filename });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
 
 // =========================
 // GET ALL TEACHERS
@@ -10,12 +133,38 @@ router.get("/", async (req, res) => {
     const teachers = await Teacher.find();
     res.json(teachers);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({
+      message: err.message,
+    });
   }
 });
 
+// =========================
+// GET TEACHERS A STUDENT IS ACTUALLY ENROLLED WITH
+// =========================
+router.get("/enrolled/:studentId", async (req, res) => {
+  try {
+    const enrollments = await Enrollment.find({
+      studentId: req.params.studentId,
+    }).populate("courseId");
 
+    const teacherIds = [
+      ...new Set(
+        enrollments
+          .map((e) => e.courseId?.teacherId?.toString())
+          .filter(Boolean)
+      ),
+    ];
 
+    const teachers = await Teacher.find({ _id: { $in: teacherIds } });
+
+    res.json(teachers);
+  } catch (err) {
+    res.status(500).json({
+      message: err.message,
+    });
+  }
+});
 
 // =========================
 // GET TEACHER BY EMAIL
@@ -40,10 +189,6 @@ router.get("/email/:email", async (req, res) => {
   }
 });
 
-
-
-
-
 // =========================
 // GET TEACHER BY USER ID
 // =========================
@@ -67,32 +212,54 @@ router.get("/user/:userId", async (req, res) => {
   }
 });
 
-
-
-
 // =========================
 // GET TEACHERS BY GRADE
 // =========================
 router.get("/grade/:grade", async (req, res) => {
+  console.log("========== GRADE API ==========");
+  console.log("Requested Grade:", req.params.grade);
+
   try {
+    const grade = req.params.grade;
+    const classType = req.query.classType;
 
-    const teachers = await Teacher.find({
-      grades: req.params.grade,
-    });
+    // A/L batches live in Teacher.alBatches, not the O/L-only grades[] array
+    const teachers = isALBatch(grade)
+      ? await Teacher.find({ "alBatches.batchYear": batchYearOf(grade) })
+      : await Teacher.find({ grades: grade });
 
-    res.json(teachers);
+    console.log("Teachers Found:", teachers.length);
 
+    const result = [];
+
+    for (const teacher of teachers) {
+      console.log("Teacher:", teacher.name);
+      console.log("Teacher Grades:", teacher.grades);
+      console.log("Teacher Schedule:", teacher.schedule);
+
+      const schedules = teacher.schedule.filter(
+        (s) => s.grade === grade && (!classType || s.classType === classType)
+      );
+
+      result.push({
+        teacherId: teacher.userId,
+        teacherName: teacher.name,
+        subject: teacher.subject,
+        grade,
+        classType: classType || null,
+        schedules,
+      });
+    }
+
+    res.json(result);
   } catch (err) {
+    console.log(err);
 
     res.status(500).json({
       message: err.message,
     });
-
   }
 });
-
-
-
 
 // =========================
 // GET ONE TEACHER
@@ -128,46 +295,31 @@ router.put("/:id", async (req, res) => {
       });
     }
 
-    teacher.name = req.body.name;
-    teacher.email = req.body.email;
-    teacher.phone = req.body.phone;
-    teacher.subject = req.body.subject;
-    teacher.bio = req.body.bio;
-    teacher.grades = req.body.grades;
-    teacher.schedule = req.body.schedule;
+    if (req.body.name !== undefined) teacher.name = req.body.name;
+    if (req.body.email !== undefined) teacher.email = req.body.email;
+    if (req.body.phone !== undefined) teacher.phone = req.body.phone;
+    if (req.body.subject !== undefined) teacher.subject = req.body.subject;
+    if (req.body.bio !== undefined) teacher.bio = req.body.bio;
+    if (req.body.grades !== undefined) teacher.grades = req.body.grades;
+    if (req.body.alBatches !== undefined) teacher.alBatches = req.body.alBatches;
+    if (req.body.schedule !== undefined) teacher.schedule = req.body.schedule;
+    if (req.body.dob !== undefined) teacher.dob = req.body.dob;
+    if (req.body.nic !== undefined) teacher.nic = req.body.nic;
+    if (req.body.address !== undefined) teacher.address = req.body.address;
+    if (req.body.profileImage !== undefined) {
+      teacher.profileImage = req.body.profileImage;
+    }
 
     await teacher.save();
 
-    res.json(teacher);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      message: err.message,
-    });
-  }
-});
-
-module.exports = router;
-
-// =========================
-// DELETE TEACHER
-// =========================
-router.delete("/:id", async (req, res) => {
-  try {
-
-    const teacher = await Teacher.findByIdAndDelete(req.params.id);
-
-    if (!teacher) {
-      return res.status(404).json({
-        message: "Teacher not found",
-      });
+    // Only reconcile Course records when the caller actually sent schedule
+    // data — other callers (e.g. a teacher editing their own bio/photo)
+    // don't know about this and must never wipe out existing courses.
+    if (req.body.gradeSchedules !== undefined) {
+      await syncCoursesForTeacher(teacher, req.body.gradeSchedules);
     }
 
-    res.json({
-      success: true,
-      message: "Teacher deleted successfully",
-    });
-
+    res.json(teacher);
   } catch (err) {
     console.log(err);
 
@@ -176,3 +328,39 @@ router.delete("/:id", async (req, res) => {
     });
   }
 });
+
+// =========================
+// DELETE TEACHER
+// =========================
+router.delete("/:id", async (req, res) => {
+  try {
+    const teacher = await Teacher.findByIdAndDelete(req.params.id);
+
+    if (!teacher) {
+      return res.status(404).json({
+        message: "Teacher not found",
+      });
+    }
+
+    // Without this, the teacher's login (User doc) survives with no
+    // profile behind it — they can still authenticate but every profile
+    // lookup (My Details, Class Recordings, etc.) 404s, and login itself
+    // throws when it tries to read the now-missing teacher._id.
+    if (teacher.userId) {
+      await User.findByIdAndDelete(teacher.userId);
+    }
+
+    res.json({
+      success: true,
+      message: "Teacher deleted successfully",
+    });
+  } catch (err) {
+    console.log(err);
+
+    res.status(500).json({
+      message: err.message,
+    });
+  }
+});
+
+module.exports = router;

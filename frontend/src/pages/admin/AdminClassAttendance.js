@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import axios from "axios";
 
 import {
   Search,
@@ -7,561 +8,321 @@ import {
   CalendarEventFill,
   PeopleFill,
   CheckCircleFill,
-  GraphUp,
+  GraphUpArrow,
+  ExclamationTriangleFill,
+  XCircleFill,
+  BookFill,
+  PersonFill,
 } from "react-bootstrap-icons";
 
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
+import GradeFilterSelect from "../../components/GradeFilterSelect";
+
+// Brand palette — only these four colors are used anywhere in this file.
+// Orange is reserved for the single headline stat (Total classes). Navy
+// is the real second accent — icon circles, grade badges, attendance
+// rate tiers, the View button — using opacity tiers instead of semantic
+// colors. No bootstrap blue/green/amber/red, and no black.
+const COLORS = {
+  primary: "#FF9204",
+  navy: "#001845",
+  bg: "#F8FAFC",
+  white: "#FFFFFF",
+};
 
 function AdminClassAttendance() {
-
   const navigate = useNavigate();
-
   const [darkMode, setDarkMode] = useState(false);
-
   const [search, setSearch] = useState("");
+  const [selectedGrade, setSelectedGrade] = useState("All Grades");
+
+  const [courses, setCourses] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
     setDarkMode(savedTheme === "dark");
+    loadCourseAttendance();
   }, []);
 
-  // Dummy Attendance Sessions
+  const loadCourseAttendance = async () => {
+    setLoading(true);
+    try {
+      const coursesRes = await axios.get("http://localhost:5000/api/courses");
 
-  const [sessions] = useState([
-    {
-      id: 1,
-      className: "Combined Mathematics",
-      teacher: "Kamal Silva",
-      subject: "Mathematics",
-      grade: "Grade 10",
-      date: "25 June 2026",
-      students: 32,
-      present: 28,
-    },
-    {
-      id: 2,
-      className: "ICT Revision",
-      teacher: "Nimal Perera",
-      subject: "ICT",
-      grade: "Grade 11",
-      date: "26 June 2026",
-      students: 25,
-      present: 23,
-    },
-    {
-      id: 3,
-      className: "Science Paper Class",
-      teacher: "Kasun Fernando",
-      subject: "Science",
-      grade: "Grade 9",
-      date: "28 June 2026",
-      students: 30,
-      present: 27,
-    },
-  ]);
+      const withStats = await Promise.all(
+        coursesRes.data.map(async (course) => {
+          try {
+            const reportRes = await axios.get(
+              `http://localhost:5000/api/attendance-reports/course/${course._id}`
+            );
+            const report = reportRes.data.data || [];
+            const totalSessions = report.length > 0 ? report[0].totalSessions : 0;
+            const avgPercentage =
+              report.length > 0
+                ? Math.round(report.reduce((sum, r) => sum + r.percentage, 0) / report.length)
+                : 0;
 
-  const filteredSessions = sessions.filter(
-    (session) =>
-      session.className
-        .toLowerCase()
-        .includes(search.toLowerCase()) ||
-      session.teacher
-        .toLowerCase()
-        .includes(search.toLowerCase()) ||
-      session.subject
-        .toLowerCase()
-        .includes(search.toLowerCase())
-  );
+            return {
+              ...course,
+              enrolledCount: report.length,
+              totalSessions,
+              avgPercentage,
+            };
+          } catch (err) {
+            return { ...course, enrolledCount: 0, totalSessions: 0, avgPercentage: 0 };
+          }
+        })
+      );
+
+      setCourses(withStats);
+    } catch (err) {
+      console.error("Error loading course attendance:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredCourses = courses.filter((course) => {
+    const matchesSearch =
+      course.subject.toLowerCase().includes(search.toLowerCase()) ||
+      course.teacherName.toLowerCase().includes(search.toLowerCase());
+    const matchesGrade = selectedGrade === "All Grades" || course.grade === selectedGrade;
+    return matchesSearch && matchesGrade;
+  });
+
+  // ---- theme tokens (derived only from navy / orange / white / bg) ----
+  const t = {
+    page: darkMode ? COLORS.navy : COLORS.bg,
+    surface: darkMode ? "rgba(255,255,255,0.06)" : COLORS.white,
+    surfaceSoft: darkMode ? "rgba(255,255,255,0.04)" : COLORS.bg,
+    border: darkMode ? "rgba(255,255,255,0.12)" : "rgba(0,24,69,0.10)",
+    text: darkMode ? COLORS.white : COLORS.navy,
+    textMuted: darkMode ? "rgba(255,255,255,0.6)" : "rgba(0,24,69,0.55)",
+    textFaint: darkMode ? "rgba(255,255,255,0.4)" : "rgba(0,24,69,0.35)",
+  };
+
+  const fieldStyle = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
+  const navyBtn = { background: darkMode ? "rgba(255,255,255,0.12)" : COLORS.navy, color: COLORS.white, border: "none" };
+
+  // traffic-light colors so a low attendance rate is instantly obvious
+  const rateTone = (rate) => {
+    if (rate >= 85) return { color: "#10b981", icon: CheckCircleFill };
+    if (rate >= 70) return { color: "#f59e0b", icon: ExclamationTriangleFill };
+    return { color: "#ef4444", icon: XCircleFill };
+  };
+
+  const totalClasses = courses.reduce((sum, c) => sum + c.totalSessions, 0);
+  const totalRecords = courses.reduce((sum, c) => sum + c.enrolledCount, 0);
+  const overallAverage =
+    courses.length > 0
+      ? Math.round(courses.reduce((sum, c) => sum + c.avgPercentage, 0) / courses.length)
+      : 0;
+
+  const statCards = [
+    { label: "Total classes", value: String(totalClasses), trend: "Completed sessions", icon: CalendarEventFill, highlight: true },
+    { label: "Attendance records", value: String(totalRecords), trend: "Enrolled-student records", icon: PeopleFill, color: "#4f46e5" },
+    { label: "Average attendance", value: `${overallAverage}%`, trend: "Across all courses", icon: CheckCircleFill, color: "#10b981" },
+    { label: "Active courses", value: String(courses.length), trend: "Currently running", icon: GraphUpArrow, color: "#0ea5e9" },
+  ];
 
   return (
-
-    <div className="container-fluid p-0">
-
-      <div className="row g-0">
-
+    <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
+      <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
 
-        <div
-          className="col-lg-9 col-xl-10"
-          style={{
-            background: darkMode ? "#2f343a" : "#eef2f7",
-            minHeight: "100vh",
-          }}
-        >
-
-          <AdminTopNavbar
-            title="Class Attendance"
-            subtitle="Monitor attendance for each class session"
-          />
+        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+          <AdminTopNavbar title="Class attendance" subtitle="Monitor attendance for each course" />
 
           <div className="container-fluid p-4">
             {/* ================= SUMMARY CARDS ================= */}
-
-<div className="row g-4 mb-4">
-
-  {/* Total Classes */}
-
-  <div className="col-md-6 col-xl-3">
-
-    <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-
-      <div className="card-body d-flex justify-content-between align-items-center p-4">
-
-        <div>
-
-          <h6
-            style={{
-              color: darkMode ? "#d1d5db" : "#6c757d",
-            }}
-          >
-            Total Classes
-          </h6>
-
-          <h2 className="fw-bold">
-            156
-          </h2>
-
-          <small className="text-primary">
-            Conducted classes
-          </small>
-
-        </div>
-
-        <div
-          className="rounded-circle d-flex justify-content-center align-items-center"
-          style={{
-            width: "65px",
-            height: "65px",
-            background: "#0d6efd",
-          }}
-        >
-          <CalendarEventFill
-            size={30}
-            color="white"
-          />
-        </div>
-
-      </div>
-
-    </div>
-
-  </div>
-
-  {/* Attendance Records */}
-
-  <div className="col-md-6 col-xl-3">
-
-    <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-
-      <div className="card-body d-flex justify-content-between align-items-center p-4">
-
-        <div>
-
-          <h6
-            style={{
-              color: darkMode ? "#d1d5db" : "#6c757d",
-            }}
-          >
-            Attendance Records
-          </h6>
-
-          <h2 className="fw-bold">
-            4,820
-          </h2>
-
-          <small className="text-success">
-            Student records
-          </small>
-
-        </div>
-
-        <div
-          className="rounded-circle d-flex justify-content-center align-items-center"
-          style={{
-            width: "65px",
-            height: "65px",
-            background: "#198754",
-          }}
-        >
-          <PeopleFill
-            size={30}
-            color="white"
-          />
-        </div>
-
-      </div>
-
-    </div>
-
-  </div>
-
-  {/* Average Attendance */}
-
-  <div className="col-md-6 col-xl-3">
-
-    <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-
-      <div className="card-body d-flex justify-content-between align-items-center p-4">
-
-        <div>
-
-          <h6
-            style={{
-              color: darkMode ? "#d1d5db" : "#6c757d",
-            }}
-          >
-            Average Attendance
-          </h6>
-
-          <h2 className="fw-bold">
-            88%
-          </h2>
-
-          <small className="text-success">
-            Overall attendance
-          </small>
-
-        </div>
-
-        <div
-          className="rounded-circle d-flex justify-content-center align-items-center"
-          style={{
-            width: "65px",
-            height: "65px",
-            background: "#20c997",
-          }}
-        >
-          <CheckCircleFill
-            size={30}
-            color="white"
-          />
-        </div>
-
-      </div>
-
-    </div>
-
-  </div>
-
-  {/* Monthly Classes */}
-
-  <div className="col-md-6 col-xl-3">
-
-    <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-
-      <div className="card-body d-flex justify-content-between align-items-center p-4">
-
-        <div>
-
-          <h6
-            style={{
-              color: darkMode ? "#d1d5db" : "#6c757d",
-            }}
-          >
-            This Month
-          </h6>
-
-          <h2 className="fw-bold">
-            24
-          </h2>
-
-          <small className="text-warning">
-            Classes conducted
-          </small>
-
-        </div>
-
-        <div
-          className="rounded-circle d-flex justify-content-center align-items-center"
-          style={{
-            width: "65px",
-            height: "65px",
-            background: "#ffc107",
-          }}
-        >
-          <GraphUp
-            size={30}
-            color="white"
-          />
-        </div>
-
-      </div>
-
-    </div>
-
-  </div>
-
-</div>
-{/* ================= SEARCH & FILTERS ================= */}
-
-<div className="row g-3 mb-4">
-
-  {/* Search */}
-
-  <div className="col-lg-3">
-
-    <div className="position-relative">
-
-      <Search
-        className="position-absolute"
-        style={{
-          top: "50%",
-          left: "18px",
-          transform: "translateY(-50%)",
-          color: "#6c757d",
-        }}
-      />
-
-      <input
-        type="text"
-        className="form-control rounded-4 border-0 shadow-sm ps-5 py-3"
-        placeholder="Search class..."
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        style={{
-          background: darkMode ? "#3a4047" : "#ffffff",
-          color: darkMode ? "#ffffff" : "#000000",
-        }}
-      />
-
-    </div>
-
-  </div>
-
-  {/* Teacher */}
-
-  <div className="col-lg-2">
-
-    <select
-      className="form-select rounded-4 py-3"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-      <option>All Teachers</option>
-      <option>Kamal Silva</option>
-      <option>Nimal Perera</option>
-      <option>Kasun Fernando</option>
-    </select>
-
-  </div>
-
-  {/* Subject */}
-
-  <div className="col-lg-2">
-
-    <select
-      className="form-select rounded-4 py-3"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-      <option>All Subjects</option>
-      <option>Mathematics</option>
-      <option>Science</option>
-      <option>ICT</option>
-    </select>
-
-  </div>
-
-  {/* Grade */}
-
-  <div className="col-lg-2">
-
-    <select
-      className="form-select rounded-4 py-3"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-      <option>All Grades</option>
-      <option>Grade 9</option>
-      <option>Grade 10</option>
-      <option>Grade 11</option>
-    </select>
-
-  </div>
-
-  {/* Month */}
-
-  <div className="col-lg-3">
-
-    <select
-      className="form-select rounded-4 py-3"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
-    >
-      <option>All Months</option>
-      <option>June 2026</option>
-      <option>July 2026</option>
-      <option>August 2026</option>
-    </select>
-
-  </div>
-
-</div>
-
-{/* ================= ATTENDANCE TABLE ================= */}
-
-<div
-  className="card border-0 shadow rounded-4"
-  style={{
-    background: darkMode ? "#3a4047" : "#ffffff",
-    color: darkMode ? "#ffffff" : "#000000",
-  }}
->
-
-  <div className="card-body p-0">
-
-    <table className="table align-middle mb-0">
-
-      <thead>
-
-        <tr
-          style={{
-            background: darkMode ? "#495057" : "#f8f9fa",
-          }}
-        >
-          <th className="ps-4 py-3">Class</th>
-          <th>Teacher</th>
-          <th>Subject</th>
-          <th>Grade</th>
-          <th>Date</th>
-          <th className="text-center">Students</th>
-          <th className="text-center">Attendance</th>
-          <th className="text-center">Rate</th>
-          <th className="text-center">Action</th>
-        </tr>
-
-      </thead>
-
-      <tbody>
-
-        {filteredSessions.map((session) => {
-
-          const rate = (
-            (session.present / session.students) *
-            100
-          ).toFixed(1);
-
-          return (
-
-            <tr
-              key={session.id}
-              style={{
-                background: darkMode ? "#3a4047" : "#ffffff",
-                color: darkMode ? "#ffffff" : "#000000",
-              }}
-            >
-
-              <td className="ps-4 fw-bold">
-                {session.className}
-              </td>
-
-              <td>{session.teacher}</td>
-
-              <td>{session.subject}</td>
-
-              <td>
-                <span className="badge bg-primary px-3 py-2">
-                  {session.grade}
-                </span>
-              </td>
-
-              <td>{session.date}</td>
-
-              <td className="text-center">
-                {session.students}
-              </td>
-
-              <td className="text-center fw-bold">
-                {session.present} / {session.students}
-              </td>
-
-              <td className="text-center">
-
-                <span
-                  className={`badge ${
-                    rate >= 85
-                      ? "bg-success"
-                      : rate >= 70
-                      ? "bg-warning text-dark"
-                      : "bg-danger"
-                  } px-3 py-2`}
-                >
-                  {rate}%
-                </span>
-
-              </td>
-
-              <td className="text-center">
-
-                <button
-                  className="btn btn-outline-primary"
-                  onClick={() =>
-                    navigate("/admin-attendance-details")
-                  }
-                >
-                  <EyeFill className="me-1" />
-                  View
-                </button>
-
-              </td>
-
-            </tr>
-
-          );
-
-        })}
-
-      </tbody>
-
-    </table>
-
-  </div>
-
-</div>
+            <div className="row g-4 mb-4">
+              {statCards.map((card, i) => (
+                <div className="col-md-6 col-xl-3" key={i}>
+                  <div
+                    className="rounded-4 h-100 p-4"
+                    style={{
+                      background: card.highlight ? COLORS.primary : t.surface,
+                      border: card.highlight ? "none" : `1px solid ${t.border}`,
+                    }}
+                  >
+                    <div className="d-flex justify-content-between align-items-start">
+                      <div>
+                        <div
+                          style={{ fontSize: "12px", fontWeight: 600, color: card.highlight ? "rgba(255,255,255,0.85)" : t.textMuted }}
+                          className="mb-2"
+                        >
+                          {card.label}
+                        </div>
+                        <h3 className="fw-bold mb-2" style={{ color: card.highlight ? COLORS.white : t.text }}>
+                          {card.value}
+                        </h3>
+                        <div style={{ fontSize: "11.5px", fontWeight: 600, color: card.highlight ? "rgba(255,255,255,0.85)" : t.textMuted }}>
+                          {card.trend}
+                        </div>
+                      </div>
+                      <div
+                        className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
+                        style={{
+                          width: "52px",
+                          height: "52px",
+                          background: card.highlight ? "rgba(255,255,255,0.20)" : `${card.color}1f`,
+                        }}
+                      >
+                        <card.icon size={22} color={card.highlight ? COLORS.white : card.color} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* ================= SEARCH & FILTERS ================= */}
+            <div className="row g-3 mb-4">
+              <div className="col-lg-6">
+                <div className="position-relative">
+                  <Search
+                    className="position-absolute"
+                    size={15}
+                    style={{ top: "50%", left: "18px", transform: "translateY(-50%)", color: t.textMuted }}
+                  />
+                  <input
+                    type="text"
+                    className="form-control rounded-pill ps-5 py-2"
+                    placeholder="Search by subject or teacher..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    style={{ ...fieldStyle, fontSize: "13.5px" }}
+                  />
+                </div>
+              </div>
+
+              <div className="col-lg-3">
+                <GradeFilterSelect
+                  value={selectedGrade}
+                  onChange={setSelectedGrade}
+                  format="label"
+                  allLabel="All Grades"
+                  showClassType={false}
+                  className="form-select rounded-pill py-2"
+                  style={{ ...fieldStyle, fontSize: "13px", cursor: "pointer" }}
+                />
+              </div>
+            </div>
+
+            {/* ================= ATTENDANCE COURSE CARDS ================= */}
+            {loading ? (
+              <div className="text-center py-5 rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
+                <span style={{ color: t.textMuted }}>Loading attendance data...</span>
+              </div>
+            ) : filteredCourses.length === 0 ? (
+              <div className="text-center py-5 rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
+                <CalendarEventFill size={40} color={t.textFaint} className="mb-3" />
+                <h6 className="fw-bold mb-1" style={{ color: t.text }}>
+                  No courses found
+                </h6>
+                <small style={{ color: t.textMuted }}>Try adjusting your search or filters.</small>
+              </div>
+            ) : (
+              <div className="row g-4">
+                {filteredCourses.map((course) => {
+                  const tone = rateTone(course.avgPercentage);
+
+                  return (
+                    <div className="col-md-6 col-xl-4" key={course._id}>
+                      <div
+                        className="rounded-4 h-100 p-4"
+                        style={{ background: t.surface, border: `1px solid ${t.border}`, borderLeft: `4px solid ${tone.color}` }}
+                      >
+                        <div className="d-flex justify-content-between align-items-start mb-3">
+                          <div>
+                            <h6 className="fw-bold mb-1" style={{ color: t.text, fontSize: "15px" }}>
+                              {course.subject}
+                            </h6>
+                            <div className="d-flex align-items-center gap-1" style={{ fontSize: "12px", color: t.textMuted }}>
+                              <PersonFill size={11} />
+                              {course.teacherName}
+                            </div>
+                          </div>
+                          <span
+                            className="rounded-pill px-2 py-1 fw-bold d-inline-flex align-items-center gap-1 flex-shrink-0"
+                            style={{ background: `${tone.color}1f`, color: tone.color, fontSize: "12px" }}
+                          >
+                            <tone.icon size={11} />
+                            {course.avgPercentage}%
+                          </span>
+                        </div>
+
+                        <div className="d-flex flex-wrap gap-2 mb-3">
+                          <span
+                            className="rounded-pill px-2 py-1 fw-bold d-inline-flex align-items-center gap-1"
+                            style={{ background: "#4f46e51f", color: "#4f46e5", fontSize: "10.5px" }}
+                          >
+                            <BookFill size={9} />
+                            {course.subject}
+                          </span>
+                          <span
+                            className="rounded-pill px-2 py-1 fw-bold"
+                            style={{
+                              background: darkMode ? "rgba(255,255,255,0.10)" : "rgba(0,24,69,0.08)",
+                              color: darkMode ? COLORS.white : COLORS.navy,
+                              fontSize: "10.5px",
+                            }}
+                          >
+                            {course.classType ? `${course.grade} – ${course.classType}` : course.grade}
+                          </span>
+                          <span
+                            className="rounded-pill px-2 py-1 fw-bold"
+                            style={{ background: t.surfaceSoft, color: t.textMuted, fontSize: "10.5px" }}
+                          >
+                            {course.day} · {course.startTime}-{course.endTime}
+                          </span>
+                        </div>
+
+                        <div
+                          className="rounded-4 p-3 mb-3"
+                          style={{ background: t.surfaceSoft }}
+                        >
+                          <div className="d-flex justify-content-between align-items-center mb-2">
+                            <div className="d-flex align-items-center gap-2" style={{ fontSize: "12px", color: t.textMuted }}>
+                              <PeopleFill size={13} />
+                              Enrolled
+                            </div>
+                            <div className="fw-bold" style={{ fontSize: "13px", color: t.text }}>
+                              {course.enrolledCount} students
+                            </div>
+                          </div>
+                          <div className="rounded-pill" style={{ height: "6px", background: t.border, overflow: "hidden" }}>
+                            <div
+                              className="rounded-pill h-100"
+                              style={{ width: `${course.avgPercentage}%`, background: tone.color }}
+                            />
+                          </div>
+                          <small style={{ color: t.textFaint, fontSize: "10.5px" }}>
+                            {course.totalSessions} class{course.totalSessions !== 1 ? "es" : ""} completed
+                          </small>
+                        </div>
+
+                        <button
+                          className="btn btn-sm rounded-pill fw-bold border-0 d-flex align-items-center justify-content-center gap-1 w-100"
+                          style={{ ...navyBtn, fontSize: "12.5px", padding: "9px" }}
+                          onClick={() => navigate(`/admin-attendance-details/${course._id}`)}
+                        >
+                          <EyeFill size={12} />
+                          View details
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-
         </div>
-
       </div>
-
     </div>
-
   );
-
 }
 
 export default AdminClassAttendance;
-    

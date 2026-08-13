@@ -3,16 +3,28 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Plus } from "react-bootstrap-icons";
 import API from "../../services/api";
 import { useLocation } from "react-router-dom";
+import { formatGradeLabel as normalizeGrade } from "../../utils/classLevels";
 function CreateQuiz() {
   const location = useLocation();
 
+const teacherId = location.state?.teacherId;
+const teacherName = location.state?.teacherName;
+
+const classId = location.state?.classId;
+
 const selectedGrade = location.state?.grade || "";
+const selectedClassType = location.state?.classType || null;
 const selectedSubject = location.state?.subject || "";
+
+// Title/duration/due date were already collected in the "Create quiz" popup
+// on the Quiz Management page — when they're present, skip asking again here.
+const cameFromQuizMetaModal = Boolean(location.state?.title);
+
   const navigate = useNavigate();
   const [quizData, setQuizData] = useState({
-  title: "",
-  duration: "",
-  dueDate: "",
+  title: location.state?.title || "",
+  duration: location.state?.duration || "",
+  dueDate: location.state?.dueDate || "",
 });
 
   const [questions, setQuestions] = useState([
@@ -53,23 +65,33 @@ const selectedSubject = location.state?.subject || "";
 };
 const handleSaveQuiz = async () => {
   try {
+
+
+
+
 const quiz = {
   title: quizData.title,
-
-  teacher: localStorage.getItem("name"),
-
+  teacherId,
+  teacherName,
   subject: selectedSubject,
-
-  grade: selectedGrade.replace("Grade ", ""),
-
+ grade: normalizeGrade(selectedGrade),
+ classType: selectedClassType,
   duration: Number(quizData.duration),
-
   dueDate: quizData.dueDate,
-
   questions,
-
   status: "Active",
 };
+
+if (classId) {
+  quiz.classId = classId;
+}
+
+
+
+
+
+
+
 
 console.log("QUIZ DATA");
 console.log(quiz);
@@ -137,11 +159,14 @@ console.log(quiz);
 
   <br />
 
-  <strong>Grade :</strong> {selectedGrade}
+  <strong>Grade :</strong> {normalizeGrade(selectedGrade)}
+  {selectedClassType && ` – ${selectedClassType}`}
 
 </div>
 
-{/* Quiz Details */}
+{/* Quiz Details — only needed when title/duration/due date weren't already
+    collected in the "Create quiz" popup on the Quiz Management page */}
+{!cameFromQuizMetaModal && (
 <div className="card border-0 shadow rounded-5 p-4 mb-4">
           <h3 className="fw-bold mb-4">Quiz Details</h3>
 
@@ -200,6 +225,7 @@ console.log(quiz);
 
           </div>
         </div>
+)}
 
         {/* Questions */}
         {questions.map((q, index) => (

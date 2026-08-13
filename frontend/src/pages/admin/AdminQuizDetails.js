@@ -35,6 +35,8 @@ function AdminQuizDetails() {
 
     grade: "Grade 10",
 
+    classType: null,
+
     duration: "30 Minutes",
 
     questions: 20,
@@ -75,9 +77,9 @@ function AdminQuizDetails() {
 
   return (
 
-<div className="container-fluid p-0">
+<div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
 
-<div className="row g-0">
+<div className="row g-0" style={{ height: "100vh" }}>
 
 <AdminSidebar />
 
@@ -85,7 +87,8 @@ function AdminQuizDetails() {
 className="col-lg-9 col-xl-10"
 style={{
 background: darkMode ? "#2f343a" : "#eef2f7",
-minHeight: "100vh",
+height: "100vh",
+            overflowY: "auto",
 }}
 >
 
@@ -188,7 +191,7 @@ subtitle="View quiz information"
         </h6>
 
         <span className="badge bg-primary fs-6 px-3 py-2">
-          {quiz.grade}
+          {quiz.classType ? `${quiz.grade} – ${quiz.classType}` : quiz.grade}
         </span>
 
       </div>

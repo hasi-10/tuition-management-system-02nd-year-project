@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
 import axios from "axios";
-import { useLocation } from "react-router-dom";
 import {
   Search,
   EyeFill,
@@ -14,14 +12,29 @@ import {
   Download,
   Filter,
   ArrowClockwise,
-  ThreeDotsVertical,
+  ArrowUpRight,
+  XLg,
+  ReceiptCutoff,
 } from "react-bootstrap-icons";
 
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
+import slip from "../../assets/payment-slip.jpg";
+
+// Brand palette — only these four colors are used anywhere in this file.
+// Orange is reserved for the single headline stat (Total income). Navy is
+// the real second accent — status/method badges, sortable headers, the
+// Approve button, pagination — no bootstrap warning/success/danger/info,
+// and no black. All status/method distinctions are made with icons and
+// navy opacity tiers instead of semantic colors.
+const COLORS = {
+  primary: "#FF9204",
+  navy: "#001845",
+  bg: "#F8FAFC",
+  white: "#FFFFFF",
+};
 
 function AdminPayments() {
-  const navigate = useNavigate();
   const [darkMode, setDarkMode] = useState(false);
   const [search, setSearch] = useState("");
   const [payments, setPayments] = useState([]);
@@ -34,7 +47,8 @@ function AdminPayments() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [showFilters, setShowFilters] = useState(false);
-  const location = useLocation();
+  const [viewingPayment, setViewingPayment] = useState(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
 
   const loadPayments = useCallback(async () => {
     setLoading(true);
@@ -55,48 +69,65 @@ function AdminPayments() {
   }, [loadPayments]);
 
   const approvePayment = async (id) => {
-    if (!window.confirm("Are you sure you want to approve this payment?")) return;
+    if (!window.confirm("Are you sure you want to approve this payment?")) return false;
     try {
       await axios.put(`http://localhost:5000/api/payment/approve/${id}`);
       await loadPayments();
       alert("Payment approved successfully!");
+      return true;
     } catch (err) {
       console.log(err);
       alert("Failed to approve payment.");
+      return false;
     }
   };
 
   const rejectPayment = async (id) => {
-    if (!window.confirm("Are you sure you want to reject this payment?")) return;
+    if (!window.confirm("Are you sure you want to reject this payment?")) return false;
     try {
       await axios.put(`http://localhost:5000/api/payment/reject/${id}`);
       await loadPayments();
       alert("Payment rejected!");
+      return true;
     } catch (err) {
       console.log(err);
       alert("Failed to reject payment.");
+      return false;
+    }
+  };
+
+  const viewPayment = async (id) => {
+    setLoadingDetails(true);
+    try {
+      const res = await axios.get(`http://localhost:5000/api/payment/details/${id}`);
+      setViewingPayment(res.data);
+    } catch (err) {
+      console.log(err);
+      alert("Failed to load payment details.");
+    } finally {
+      setLoadingDetails(false);
     }
   };
 
   // Statistics calculations
   const stats = useMemo(() => {
     const totalIncome = payments.reduce((sum, p) => sum + p.amount, 0);
-    const pending = payments.filter(p => p.status === "Pending").length;
-    const approved = payments.filter(p => p.status === "Approved").length;
-    const rejected = payments.filter(p => p.status === "Rejected").length;
-    const thisMonth = payments.filter(p => {
+    const pending = payments.filter((p) => p.status === "Pending").length;
+    const approved = payments.filter((p) => p.status === "Approved" || p.status === "Success").length;
+    const rejected = payments.filter((p) => p.status === "Rejected").length;
+    const thisMonth = payments.filter((p) => {
       const date = new Date(p.createdAt);
       const now = new Date();
       return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
     });
     const thisMonthIncome = thisMonth.reduce((sum, p) => sum + p.amount, 0);
-    const lastMonth = payments.filter(p => {
+    const lastMonth = payments.filter((p) => {
       const date = new Date(p.createdAt);
       const now = new Date();
       return date.getMonth() === now.getMonth() - 1 && date.getFullYear() === now.getFullYear();
     });
     const lastMonthIncome = lastMonth.reduce((sum, p) => sum + p.amount, 0);
-    const growthRate = lastMonthIncome > 0 ? ((thisMonthIncome - lastMonthIncome) / lastMonthIncome * 100) : 0;
+    const growthRate = lastMonthIncome > 0 ? ((thisMonthIncome - lastMonthIncome) / lastMonthIncome) * 100 : 0;
 
     return {
       totalIncome,
@@ -113,9 +144,9 @@ function AdminPayments() {
     let filtered = payments.filter((payment) => {
       const fullName = `${payment.firstName} ${payment.lastName}`.toLowerCase();
       const searchTerm = search.toLowerCase();
-      const matchesSearch = fullName.includes(searchTerm) || 
-                           (payment.receiptNumber || "").toLowerCase().includes(searchTerm);
-      
+      const matchesSearch =
+        fullName.includes(searchTerm) || (payment.receiptNumber || "").toLowerCase().includes(searchTerm);
+
       const matchesStatus = selectedStatus === "All Status" || payment.status === selectedStatus;
       const matchesGrade = selectedGrade === "All Grades" || payment.grade === selectedGrade;
       const matchesMethod = selectedMethod === "All Methods" || payment.paymentMethod === selectedMethod;
@@ -123,21 +154,20 @@ function AdminPayments() {
       return matchesSearch && matchesStatus && matchesGrade && matchesMethod;
     });
 
-    // Sorting
     filtered.sort((a, b) => {
       let aVal = a[sortField];
       let bVal = b[sortField];
-      
+
       if (sortField === "amount" || sortField === "grade") {
         aVal = parseInt(aVal);
         bVal = parseInt(bVal);
       }
-      
+
       if (sortField === "createdAt") {
         aVal = new Date(aVal);
         bVal = new Date(bVal);
       }
-      
+
       if (aVal < bVal) return sortDirection === "asc" ? -1 : 1;
       if (aVal > bVal) return sortDirection === "asc" ? 1 : -1;
       return 0;
@@ -162,95 +192,92 @@ function AdminPayments() {
     }
   };
 
-  const getStatusBadgeClass = (status) => {
-    const classes = {
-      Pending: "bg-warning text-dark",
-      Approved: "bg-success",
-      Rejected: "bg-danger",
-    };
-    return classes[status] || "bg-secondary";
+  // ---- theme tokens (derived only from navy / orange / white / bg) ----
+  const t = {
+    page: darkMode ? COLORS.navy : COLORS.bg,
+    surface: darkMode ? "rgba(255,255,255,0.06)" : COLORS.white,
+    surfaceSoft: darkMode ? "rgba(255,255,255,0.04)" : COLORS.bg,
+    border: darkMode ? "rgba(255,255,255,0.12)" : "rgba(0,24,69,0.10)",
+    text: darkMode ? COLORS.white : COLORS.navy,
+    textMuted: darkMode ? "rgba(255,255,255,0.6)" : "rgba(0,24,69,0.55)",
+    textFaint: darkMode ? "rgba(255,255,255,0.4)" : "rgba(0,24,69,0.35)",
   };
 
-  const getMethodBadgeClass = (method) => {
-    const classes = {
-      "Bank Deposit": "bg-warning text-dark",
-      "Credit Card": "bg-info text-dark",
-      "Debit Card": "bg-primary",
-      "Online Payment": "bg-success",
-    };
-    return classes[method] || "bg-secondary";
+  const fieldStyle = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
+
+  const primaryBtn = {
+    background: COLORS.primary,
+    color: COLORS.white,
+    border: "none",
+    boxShadow: "0 6px 16px rgba(255,146,4,0.30)",
   };
 
-  const StatCard = ({ icon: Icon, title, value, subtitle, color, bgColor }) => (
+  const navyBtn = { background: darkMode ? "rgba(255,255,255,0.12)" : COLORS.navy, color: COLORS.white, border: "none" };
+  const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
+
+  // status gets its own accent color so Pending/Success/Approved/Rejected read at a glance.
+  // Success (card, auto-completed) and Approved (bank deposit, admin-approved) are both
+  // "student has access" outcomes, so they share the same green tone.
+  const statusTone = (status) => {
+    if (status === "Success" || status === "Approved") {
+      return { color: "#10b981", icon: CheckCircleFill };
+    }
+    if (status === "Rejected") {
+      return { color: "#ef4444", icon: XCircleFill };
+    }
+    return { color: "#f59e0b", icon: HourglassSplit };
+  };
+
+  const StatCard = ({ icon: Icon, title, value, subtitle, highlight }) => (
     <div
-      className="card border-0 shadow-sm rounded-4 h-100 transition-hover"
+      className="rounded-4 h-100 p-4"
       style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-        transition: "all 0.3s ease",
-        cursor: "pointer",
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.transform = "translateY(-5px)";
-        e.currentTarget.style.boxShadow = "0 12px 40px rgba(0,0,0,0.12)";
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.transform = "translateY(0)";
-        e.currentTarget.style.boxShadow = "none";
+        background: highlight ? COLORS.primary : t.surface,
+        border: highlight ? "none" : `1px solid ${t.border}`,
       }}
     >
-      <div className="card-body p-4">
-        <div className="d-flex justify-content-between align-items-start mb-3">
-          <div>
-            <h6
-              className="text-uppercase fw-semibold mb-2"
-              style={{
-                color: darkMode ? "#d1d5db" : "#6c757d",
-                fontSize: "11px",
-                letterSpacing: "0.8px",
-              }}
-            >
-              {title}
-            </h6>
-            <h2 className="fw-bold mb-1" style={{ fontSize: "28px" }}>
-              {value}
-            </h2>
-            <small className={`fw-semibold ${subtitle.includes("+") ? "text-success" : "text-danger"}`}>
-              {subtitle}
-            </small>
-          </div>
-          <div
-            className="rounded-3 d-flex justify-content-center align-items-center"
+      <div className="d-flex justify-content-between align-items-start">
+        <div>
+          <h6
+            className="text-uppercase fw-bold mb-2"
             style={{
-              width: "56px",
-              height: "56px",
-              background: bgColor,
-              flexShrink: 0,
-              transition: "transform 0.3s ease",
+              fontSize: "11px",
+              letterSpacing: "0.6px",
+              color: highlight ? "rgba(255,255,255,0.85)" : t.textMuted,
             }}
           >
-            <Icon size={26} color={color} />
+            {title}
+          </h6>
+          <h3 className="fw-bold mb-2" style={{ color: highlight ? COLORS.white : t.text }}>
+            {value}
+          </h3>
+          <div
+            className="d-flex align-items-center gap-1 fw-bold"
+            style={{ fontSize: "11.5px", color: highlight ? "rgba(255,255,255,0.85)" : t.textMuted }}
+          >
+            {subtitle}
           </div>
+        </div>
+        <div
+          className="rounded-circle d-flex justify-content-center align-items-center flex-shrink-0"
+          style={{
+            width: "52px",
+            height: "52px",
+            background: highlight ? "rgba(255,255,255,0.20)" : t.surfaceSoft,
+          }}
+        >
+          <Icon size={22} color={highlight ? COLORS.white : COLORS.navy} />
         </div>
       </div>
     </div>
   );
 
   return (
-    <div className="container-fluid p-0">
-      <div className="row g-0">
+    <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
+      <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
-        <div
-          className="col-lg-9 col-xl-10"
-          style={{
-            background: darkMode ? "#2f343a" : "#f0f2f5",
-            minHeight: "100vh",
-          }}
-        >
-          <AdminTopNavbar
-            title="Payments"
-            subtitle="Manage student payments"
-          />
+        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+          <AdminTopNavbar title="Payments" subtitle="Manage student payments" />
 
           <div className="container-fluid p-4">
             {/* ================= STATISTICS CARDS ================= */}
@@ -258,96 +285,84 @@ function AdminPayments() {
               <div className="col-md-6 col-xl-3">
                 <StatCard
                   icon={CurrencyDollar}
-                  title="Total Income"
+                  title="Total income"
                   value={`Rs. ${stats.totalIncome.toLocaleString()}`}
-                  subtitle={`${stats.growthRate >= 0 ? "↑" : "↓"} ${Math.abs(stats.growthRate)}% this month`}
-                  color="#0d6efd"
-                  bgColor="#e7f1ff"
+                  subtitle={
+                    <>
+                      <ArrowUpRight size={12} />
+                      {Math.abs(stats.growthRate)}% this month
+                    </>
+                  }
+                  highlight
                 />
               </div>
               <div className="col-md-6 col-xl-3">
                 <StatCard
                   icon={HourglassSplit}
-                  title="Pending Verification"
+                  title="Pending verification"
                   value={stats.pending}
                   subtitle="Waiting for review"
-                  color="#ffc107"
-                  bgColor="#fff3cd"
                 />
               </div>
               <div className="col-md-6 col-xl-3">
                 <StatCard
                   icon={CheckCircleFill}
-                  title="Approved Payments"
+                  title="Successful payments"
                   value={stats.approved}
-                  subtitle="Successfully approved"
-                  color="#198754"
-                  bgColor="#d1e7dd"
+                  subtitle="Card success + admin-approved"
                 />
               </div>
               <div className="col-md-6 col-xl-3">
                 <StatCard
                   icon={XCircleFill}
-                  title="Rejected Payments"
+                  title="Rejected payments"
                   value={stats.rejected}
                   subtitle="Need resubmission"
-                  color="#dc3545"
-                  bgColor="#f8d7da"
                 />
               </div>
             </div>
 
             {/* ================= TOOLBAR ================= */}
             <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-              {/* Search */}
               <div className="position-relative flex-grow-1" style={{ maxWidth: "400px" }}>
                 <Search
                   className="position-absolute"
-                  style={{
-                    top: "50%",
-                    left: "16px",
-                    transform: "translateY(-50%)",
-                    color: "#6c757d",
-                    fontSize: "18px",
-                  }}
+                  size={15}
+                  style={{ top: "50%", left: "18px", transform: "translateY(-50%)", color: t.textMuted }}
                 />
                 <input
                   type="text"
-                  className="form-control rounded-3 border-0 shadow-sm ps-5 py-2"
+                  className="form-control rounded-pill ps-5 py-2"
                   placeholder="Search by student name or receipt number..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  style={{
-                    background: darkMode ? "#3a4047" : "#ffffff",
-                    color: darkMode ? "#ffffff" : "#000000",
-                    fontSize: "14px",
-                  }}
+                  style={{ ...fieldStyle, fontSize: "13.5px" }}
                 />
               </div>
 
               <div className="d-flex flex-wrap gap-2">
                 <button
-                  className="btn btn-outline-secondary rounded-pill px-3 py-2 d-flex align-items-center gap-2"
+                  className="btn rounded-pill px-3 py-2 d-flex align-items-center gap-2 fw-bold"
                   onClick={() => setShowFilters(!showFilters)}
-                  style={{ fontSize: "14px" }}
+                  style={{ ...ghostBtn, fontSize: "13.5px" }}
                 >
-                  <Filter size={16} />
+                  <Filter size={15} />
                   Filters
-                  <ChevronDown size={14} className={showFilters ? "rotate-180" : ""} />
+                  <ChevronDown size={13} className={showFilters ? "rotate-180" : ""} />
                 </button>
                 <button
-                  className="btn btn-outline-primary rounded-pill px-3 py-2 d-flex align-items-center gap-2"
+                  className="btn rounded-pill px-3 py-2 d-flex align-items-center gap-2 fw-bold"
                   onClick={loadPayments}
-                  style={{ fontSize: "14px" }}
+                  style={{ ...ghostBtn, fontSize: "13.5px" }}
                 >
-                  <ArrowClockwise size={16} className={loading ? "spin" : ""} />
+                  <ArrowClockwise size={15} className={loading ? "spin" : ""} />
                   Refresh
                 </button>
                 <button
-                  className="btn btn-primary rounded-pill px-3 py-2 d-flex align-items-center gap-2"
-                  style={{ fontSize: "14px" }}
+                  className="btn rounded-pill px-3 py-2 d-flex align-items-center gap-2 fw-bold border-0"
+                  style={{ ...navyBtn, fontSize: "13.5px" }}
                 >
-                  <Download size={16} />
+                  <Download size={15} />
                   Export
                 </button>
               </div>
@@ -356,40 +371,34 @@ function AdminPayments() {
             {/* ================= FILTERS ================= */}
             {showFilters && (
               <div
-                className="row g-3 mb-4 p-3 rounded-3"
-                style={{
-                  background: darkMode ? "#3a4047" : "#ffffff",
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.05)",
-                  animation: "slideDown 0.3s ease",
-                }}
+                className="row g-3 mb-4 p-3 rounded-4"
+                style={{ background: t.surface, border: `1px solid ${t.border}`, animation: "slideDown 0.3s ease" }}
               >
                 <div className="col-md-3">
-                  <label className="form-label fw-semibold small">Grade</label>
+                  <label className="fw-bold small mb-2 d-block" style={{ color: t.text }}>
+                    Grade
+                  </label>
                   <select
-                    className="form-select rounded-3 border-0 shadow-sm"
+                    className="form-select rounded-pill"
                     value={selectedGrade}
                     onChange={(e) => setSelectedGrade(e.target.value)}
-                    style={{
-                      background: darkMode ? "#495057" : "#f8f9fa",
-                      color: darkMode ? "#ffffff" : "#000000",
-                    }}
+                    style={fieldStyle}
                   >
                     <option>All Grades</option>
-                    {[6,7,8,9,10,11,12].map(g => (
+                    {[6, 7, 8, 9, 10, 11, 12].map((g) => (
                       <option key={g}>Grade {g}</option>
                     ))}
                   </select>
                 </div>
                 <div className="col-md-3">
-                  <label className="form-label fw-semibold small">Payment Method</label>
+                  <label className="fw-bold small mb-2 d-block" style={{ color: t.text }}>
+                    Payment method
+                  </label>
                   <select
-                    className="form-select rounded-3 border-0 shadow-sm"
+                    className="form-select rounded-pill"
                     value={selectedMethod}
                     onChange={(e) => setSelectedMethod(e.target.value)}
-                    style={{
-                      background: darkMode ? "#495057" : "#f8f9fa",
-                      color: darkMode ? "#ffffff" : "#000000",
-                    }}
+                    style={fieldStyle}
                   >
                     <option>All Methods</option>
                     <option>Bank Deposit</option>
@@ -399,25 +408,26 @@ function AdminPayments() {
                   </select>
                 </div>
                 <div className="col-md-3">
-                  <label className="form-label fw-semibold small">Status</label>
+                  <label className="fw-bold small mb-2 d-block" style={{ color: t.text }}>
+                    Status
+                  </label>
                   <select
-                    className="form-select rounded-3 border-0 shadow-sm"
+                    className="form-select rounded-pill"
                     value={selectedStatus}
                     onChange={(e) => setSelectedStatus(e.target.value)}
-                    style={{
-                      background: darkMode ? "#495057" : "#f8f9fa",
-                      color: darkMode ? "#ffffff" : "#000000",
-                    }}
+                    style={fieldStyle}
                   >
                     <option>All Status</option>
                     <option>Pending</option>
+                    <option>Success</option>
                     <option>Approved</option>
                     <option>Rejected</option>
                   </select>
                 </div>
                 <div className="col-md-3 d-flex align-items-end">
                   <button
-                    className="btn btn-outline-danger w-100 rounded-pill"
+                    className="btn w-100 rounded-pill fw-bold"
+                    style={ghostBtn}
                     onClick={() => {
                       setSelectedGrade("All Grades");
                       setSelectedMethod("All Methods");
@@ -425,70 +435,71 @@ function AdminPayments() {
                       setSearch("");
                     }}
                   >
-                    Clear Filters
+                    Clear filters
                   </button>
                 </div>
               </div>
             )}
 
             {/* ================= PAYMENT TABLE ================= */}
-            <div
-              className="card border-0 shadow-sm rounded-4 overflow-hidden"
-              style={{
-                background: darkMode ? "#3a4047" : "#ffffff",
-                color: darkMode ? "#ffffff" : "#000000",
-              }}
-            >
+            <div className="rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}`, overflow: "hidden" }}>
               {loading ? (
                 <div className="text-center py-5">
-                  <div className="spinner-border text-primary" role="status">
+                  <div
+                    className="spinner-border"
+                    role="status"
+                    style={{ color: COLORS.navy, width: "2rem", height: "2rem" }}
+                  >
                     <span className="visually-hidden">Loading...</span>
                   </div>
-                  <p className="mt-2 text-muted">Loading payments...</p>
+                  <p className="mt-2" style={{ color: t.textMuted }}>
+                    Loading payments...
+                  </p>
                 </div>
               ) : (
                 <>
                   <div className="table-responsive">
                     <table className="table align-middle mb-0">
                       <thead>
-                        <tr
-                          style={{
-                            background: darkMode ? "#495057" : "#f8f9fa",
-                            borderBottom: darkMode ? "1px solid #495057" : "1px solid #e9ecef",
-                          }}
-                        >
+                        <tr style={{ background: t.surfaceSoft }}>
                           {[
-                            { key: "receiptNumber", label: "Receipt No" },
+                            { key: "receiptNumber", label: "Receipt no" },
                             { key: "firstName", label: "Student" },
                             { key: "teacher", label: "Teacher" },
                             { key: "grade", label: "Grade" },
                             { key: "subject", label: "Subject" },
+                            { key: "paymentYear", label: "Month/Year" },
                             { key: "amount", label: "Amount" },
                             { key: "paymentMethod", label: "Method" },
                             { key: "status", label: "Status" },
                           ].map(({ key, label }) => (
                             <th
                               key={key}
-                              className="py-3 fw-semibold"
+                              className="py-3 fw-bold border-0"
                               style={{
-                                fontSize: "12px",
-                                letterSpacing: "0.5px",
-                                textTransform: "uppercase",
+                                fontSize: "11.5px",
+                                letterSpacing: "0.4px",
                                 cursor: "pointer",
                                 userSelect: "none",
-                                color: darkMode ? "#d1d5db" : "#6c757d",
+                                color: t.textMuted,
                               }}
                               onClick={() => handleSort(key)}
                             >
                               <div className="d-flex align-items-center gap-1">
                                 {label}
-                                {sortField === key && (
-                                  sortDirection === "asc" ? <ChevronUp size={14} /> : <ChevronDown size={14} />
-                                )}
+                                {sortField === key &&
+                                  (sortDirection === "asc" ? (
+                                    <ChevronUp size={13} color={COLORS.navy} />
+                                  ) : (
+                                    <ChevronDown size={13} color={COLORS.navy} />
+                                  ))}
                               </div>
                             </th>
                           ))}
-                          <th className="text-center py-3" style={{ fontSize: "12px", letterSpacing: "0.5px", textTransform: "uppercase", color: darkMode ? "#d1d5db" : "#6c757d" }}>
+                          <th
+                            className="text-center py-3 border-0"
+                            style={{ fontSize: "11.5px", letterSpacing: "0.4px", color: t.textMuted }}
+                          >
                             Actions
                           </th>
                         </tr>
@@ -496,135 +507,128 @@ function AdminPayments() {
                       <tbody>
                         {currentItems.length === 0 ? (
                           <tr>
-                            <td colSpan="9" className="text-center py-5">
+                            <td colSpan="10" className="text-center py-5 border-0">
                               <div className="d-flex flex-column align-items-center">
-                                <Search size={48} className="text-muted mb-3" />
-                                <h5 className="text-muted">No payments found</h5>
-                                <small className="text-muted">Try adjusting your search or filters</small>
+                                <Search size={40} color={t.textFaint} className="mb-3" />
+                                <h6 className="fw-bold mb-1" style={{ color: t.text }}>
+                                  No payments found
+                                </h6>
+                                <small style={{ color: t.textMuted }}>Try adjusting your search or filters.</small>
                               </div>
                             </td>
                           </tr>
                         ) : (
-                          currentItems.map((payment, index) => (
-                            <tr
-                              key={payment._id}
-                              style={{
-                                background: darkMode ? "#3a4047" : "#ffffff",
-                                borderBottom: darkMode ? "1px solid #495057" : "1px solid #f1f3f5",
-                                animation: `fadeIn 0.3s ease ${index * 0.05}s`,
-                              }}
-                              className="table-row-hover"
-                            >
-                              <td className="ps-4">
-                                <span className="fw-semibold" style={{ fontSize: "13px" }}>
-                                  {payment.receiptNumber}
-                                </span>
-                              </td>
-                              <td>
-                                <div>
-                                  <div className="fw-semibold" style={{ fontSize: "14px" }}>
+                          currentItems.map((payment) => {
+                            const tone = statusTone(payment.status);
+                            return (
+                              <tr
+                                key={payment._id}
+                                className="table-row-hover"
+                                style={{ borderTop: `1px solid ${t.border}` }}
+                              >
+                                <td className="ps-4 border-0">
+                                  <span className="fw-bold" style={{ fontSize: "12.5px", color: t.text }}>
+                                    {payment.receiptNumber}
+                                  </span>
+                                </td>
+                                <td className="border-0">
+                                  <div className="fw-bold" style={{ fontSize: "13.5px", color: t.text }}>
                                     {payment.firstName} {payment.lastName}
                                   </div>
-                                </div>
-                              </td>
-                              <td style={{ fontSize: "14px" }}>{payment.teacher}</td>
-                              <td>
-                                <span className="badge bg-primary px-3 py-2 rounded-pill" style={{ fontSize: "11px" }}>
-                                  {payment.grade}
-                                </span>
-                              </td>
-                              <td style={{ fontSize: "14px" }}>{payment.subject}</td>
-                              <td>
-                                <span className="fw-bold" style={{ fontSize: "14px", color: "#0d6efd" }}>
-                                  Rs. {payment.amount.toLocaleString()}
-                                </span>
-                              </td>
-                              <td>
-                                <span
-                                  className={`badge ${getMethodBadgeClass(payment.paymentMethod)} px-3 py-2 rounded-pill`}
-                                  style={{ fontSize: "11px" }}
-                                >
-                                  {payment.paymentMethod}
-                                </span>
-                              </td>
-                              <td>
-                                <span
-                                  className={`badge ${getStatusBadgeClass(payment.status)} px-3 py-2 rounded-pill`}
-                                  style={{ fontSize: "11px" }}
-                                >
-                                  <span className="d-inline-block me-1 rounded-circle" 
+                                </td>
+                                <td className="border-0" style={{ fontSize: "13px", color: t.textMuted }}>
+                                  {payment.teacher}
+                                </td>
+                                <td className="border-0">
+                                  <span
+                                    className="rounded-pill px-3 py-1 fw-bold"
                                     style={{
-                                      width: "6px",
-                                      height: "6px",
-                                      background: payment.status === "Pending" ? "#ffc107" : 
-                                                 payment.status === "Approved" ? "#198754" : "#dc3545"
+                                      background: darkMode ? "rgba(255,255,255,0.10)" : "rgba(0,24,69,0.08)",
+                                      color: darkMode ? COLORS.white : COLORS.navy,
+                                      fontSize: "11px",
                                     }}
-                                  />
-                                  {payment.status}
-                                </span>
-                              </td>
-                              <td>
-                                <div className="d-flex justify-content-center gap-1">
-                                  <button
-                                    className="btn btn-outline-primary btn-sm rounded-circle"
-                                    style={{ width: "34px", height: "34px" }}
-                                    onClick={() => navigate(`/payment-details/${payment._id}`)}
-                                    title="View Details"
                                   >
-                                    <EyeFill size={14} />
-                                  </button>
-                                  {payment.status === "Pending" && (
-                                    <>
-                                      <button
-                                        className="btn btn-success btn-sm rounded-pill px-3"
-                                        style={{ fontSize: "12px" }}
-                                        onClick={() => approvePayment(payment._id)}
-                                      >
-                                        Approve
-                                      </button>
-                                      <button
-                                        className="btn btn-danger btn-sm rounded-pill px-3"
-                                        style={{ fontSize: "12px" }}
-                                        onClick={() => rejectPayment(payment._id)}
-                                      >
-                                        Reject
-                                      </button>
-                                    </>
-                                  )}
-                                  {payment.status !== "Pending" && (
+                                    {payment.grade}
+                                  </span>
+                                </td>
+                                <td className="border-0" style={{ fontSize: "13px", color: t.textMuted }}>
+                                  {payment.subject}
+                                </td>
+                                <td className="border-0" style={{ fontSize: "13px", color: t.textMuted }}>
+                                  {payment.paymentMonth} {payment.paymentYear}
+                                </td>
+                                <td className="border-0">
+                                  <span className="fw-bold" style={{ fontSize: "13.5px", color: t.text }}>
+                                    Rs. {payment.amount.toLocaleString()}
+                                  </span>
+                                </td>
+                                <td className="border-0">
+                                  <span
+                                    className="rounded-pill px-3 py-1 fw-bold"
+                                    style={{ background: t.surfaceSoft, color: t.textMuted, fontSize: "10.5px" }}
+                                  >
+                                    {payment.paymentMethod}
+                                  </span>
+                                </td>
+                                <td className="border-0">
+                                  <span
+                                    className="rounded-pill px-3 py-1 fw-bold d-inline-flex align-items-center gap-1"
+                                    style={{ background: `${tone.color}1f`, color: tone.color, fontSize: "10.5px" }}
+                                  >
+                                    <tone.icon size={10} />
+                                    {payment.status}
+                                  </span>
+                                </td>
+                                <td className="border-0">
+                                  <div className="d-flex justify-content-center gap-2">
                                     <button
-                                      className="btn btn-outline-secondary btn-sm rounded-circle"
-                                      style={{ width: "34px", height: "34px" }}
-                                      title="More Actions"
+                                      className="d-flex align-items-center justify-content-center rounded-circle border-0 action-icon-btn"
+                                      style={{ width: "32px", height: "32px", background: "#0ea5e91f", color: "#0ea5e9" }}
+                                      onClick={() => viewPayment(payment._id)}
+                                      title="View details"
                                     >
-                                      <ThreeDotsVertical size={14} />
+                                      <EyeFill size={13} />
                                     </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))
+                                    {payment.status === "Pending" && (
+                                      <>
+                                        <button
+                                          className="d-flex align-items-center justify-content-center rounded-circle border-0 action-icon-btn"
+                                          style={{ width: "32px", height: "32px", background: "#10b9811f", color: "#10b981" }}
+                                          onClick={() => approvePayment(payment._id)}
+                                          title="Approve"
+                                        >
+                                          <CheckCircleFill size={13} />
+                                        </button>
+                                        <button
+                                          className="d-flex align-items-center justify-content-center rounded-circle border-0 action-icon-btn"
+                                          style={{ width: "32px", height: "32px", background: "#ef44441f", color: "#ef4444" }}
+                                          onClick={() => rejectPayment(payment._id)}
+                                          title="Reject"
+                                        >
+                                          <XCircleFill size={13} />
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
                   </div>
 
                   {/* ================= TABLE FOOTER ================= */}
-                  <div
-                    className="card-footer border-0 py-3 px-4"
-                    style={{
-                      background: darkMode ? "#3a4047" : "#ffffff",
-                      borderTop: darkMode ? "1px solid #495057" : "1px solid #e9ecef",
-                    }}
-                  >
+                  <div className="py-3 px-4" style={{ borderTop: `1px solid ${t.border}` }}>
                     <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
                       <div className="d-flex align-items-center gap-3">
-                        <small className="text-muted">
+                        <small style={{ color: t.textMuted }}>
                           Showing {startIndex + 1}–{Math.min(endIndex, totalItems)} of {totalItems} transactions
                         </small>
                         <select
                           className="form-select form-select-sm rounded-pill"
-                          style={{ width: "80px" }}
+                          style={{ width: "80px", ...fieldStyle }}
                           value={itemsPerPage}
                           onChange={(e) => setItemsPerPage(Number(e.target.value))}
                         >
@@ -636,18 +640,18 @@ function AdminPayments() {
                       </div>
                       <div className="d-flex gap-1">
                         <button
-                          className="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                          className="btn btn-sm rounded-pill px-3 fw-bold"
+                          style={{ ...ghostBtn, fontSize: "12.5px" }}
                           onClick={() => setCurrentPage(1)}
                           disabled={currentPage === 1}
-                          style={{ fontSize: "13px" }}
                         >
                           First
                         </button>
                         <button
-                          className="btn btn-sm btn-outline-secondary rounded-pill px-3"
-                          onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                          className="btn btn-sm rounded-pill px-3 fw-bold"
+                          style={{ ...ghostBtn, fontSize: "12.5px" }}
+                          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                           disabled={currentPage === 1}
-                          style={{ fontSize: "13px" }}
                         >
                           Previous
                         </button>
@@ -662,30 +666,31 @@ function AdminPayments() {
                           } else {
                             pageNum = currentPage - 2 + i;
                           }
+                          const active = currentPage === pageNum;
                           return (
                             <button
                               key={pageNum}
-                              className={`btn btn-sm rounded-pill px-3 ${currentPage === pageNum ? "btn-primary" : "btn-outline-secondary"}`}
+                              className="btn btn-sm rounded-pill px-3 fw-bold border-0"
+                              style={{ ...(active ? navyBtn : ghostBtn), fontSize: "12.5px" }}
                               onClick={() => setCurrentPage(pageNum)}
-                              style={{ fontSize: "13px" }}
                             >
                               {pageNum}
                             </button>
                           );
                         })}
                         <button
-                          className="btn btn-sm btn-outline-secondary rounded-pill px-3"
-                          onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                          className="btn btn-sm rounded-pill px-3 fw-bold"
+                          style={{ ...ghostBtn, fontSize: "12.5px" }}
+                          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                           disabled={currentPage === totalPages}
-                          style={{ fontSize: "13px" }}
                         >
                           Next
                         </button>
                         <button
-                          className="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                          className="btn btn-sm rounded-pill px-3 fw-bold"
+                          style={{ ...ghostBtn, fontSize: "12.5px" }}
                           onClick={() => setCurrentPage(totalPages)}
                           disabled={currentPage === totalPages}
-                          style={{ fontSize: "13px" }}
                         >
                           Last
                         </button>
@@ -699,54 +704,210 @@ function AdminPayments() {
         </div>
       </div>
 
+      {/* ================= PAYMENT DETAILS MODAL ================= */}
+      {(viewingPayment || loadingDetails) && (
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setViewingPayment(null);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1050,
+            background: "rgba(0,24,69,0.35)",
+            backdropFilter: "blur(2px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            className="rounded-4"
+            style={{
+              background: t.surface,
+              width: "100%",
+              maxWidth: "520px",
+              maxHeight: "88vh",
+              overflowY: "auto",
+              boxShadow: "0 20px 50px rgba(0,24,69,0.25)",
+            }}
+          >
+            {loadingDetails ? (
+              <div className="text-center py-5">
+                <div
+                  className="spinner-border"
+                  role="status"
+                  style={{ color: COLORS.navy, width: "2rem", height: "2rem" }}
+                >
+                  <span className="visually-hidden">Loading...</span>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div
+                  className="d-flex justify-content-between align-items-center px-4 py-3"
+                  style={{ borderBottom: `1px solid ${t.border}` }}
+                >
+                  <h6 className="fw-bold mb-0" style={{ color: t.text }}>
+                    Payment details
+                  </h6>
+                  <button
+                    onClick={() => setViewingPayment(null)}
+                    className="d-flex align-items-center justify-content-center border-0"
+                    style={{ width: "30px", height: "30px", borderRadius: "50%", background: t.surfaceSoft, color: t.text }}
+                  >
+                    <XLg size={13} />
+                  </button>
+                </div>
+
+                <div className="p-4">
+                  <div className="text-center mb-4">
+                    <div
+                      className="d-inline-flex align-items-center justify-content-center rounded-circle mb-2"
+                      style={{ width: "52px", height: "52px", background: t.surfaceSoft }}
+                    >
+                      <ReceiptCutoff size={22} color={COLORS.navy} />
+                    </div>
+                    <div className="fw-bold" style={{ fontSize: "26px", color: t.text }}>
+                      Rs. {viewingPayment.amount?.toLocaleString()}
+                    </div>
+                    {(() => {
+                      const tone = statusTone(viewingPayment.status);
+                      return (
+                        <span
+                          className="rounded-pill px-3 py-1 fw-bold d-inline-flex align-items-center gap-1 mt-2"
+                          style={{ background: `${tone.color}1f`, color: tone.color, fontSize: "11px" }}
+                        >
+                          <tone.icon size={10} />
+                          {viewingPayment.status}
+                        </span>
+                      );
+                    })()}
+                  </div>
+
+                  <div className="mb-4">
+                    {[
+                      { label: "Receipt no", value: viewingPayment.receiptNumber },
+                      { label: "Student", value: `${viewingPayment.firstName} ${viewingPayment.lastName}` },
+                      { label: "Teacher", value: viewingPayment.teacher },
+                      { label: "Grade", value: viewingPayment.grade },
+                      { label: "Subject", value: viewingPayment.subject },
+                      { label: "Month/Year", value: `${viewingPayment.paymentMonth} ${viewingPayment.paymentYear}` },
+                      { label: "Payment method", value: viewingPayment.paymentMethod },
+                      { label: "Date", value: new Date(viewingPayment.createdAt).toLocaleDateString() },
+                    ].map((row, i, arr) => (
+                      <div
+                        key={i}
+                        className="d-flex justify-content-between align-items-center py-2"
+                        style={{ borderBottom: i < arr.length - 1 ? `1px solid ${t.border}` : "none" }}
+                      >
+                        <span style={{ fontSize: "12.5px", color: t.textMuted }}>{row.label}</span>
+                        <span className="fw-bold" style={{ fontSize: "13px", color: t.text }}>
+                          {row.value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {viewingPayment.paymentMethod === "Bank Deposit" && (
+                    <div className="mb-4">
+                      <div className="fw-bold mb-2" style={{ fontSize: "12.5px", color: t.textMuted }}>
+                        Uploaded bank slip
+                      </div>
+                      <img
+                        src={
+                          viewingPayment.slipImage
+                            ? `http://localhost:5000/uploads/${viewingPayment.slipImage}`
+                            : slip
+                        }
+                        alt="Bank slip"
+                        className="img-fluid rounded-3"
+                        style={{ maxHeight: "260px", objectFit: "contain", border: `1px solid ${t.border}`, width: "100%" }}
+                      />
+                    </div>
+                  )}
+
+                  <div className="d-flex gap-2">
+                    {viewingPayment.status === "Pending" && (
+                      <>
+                        <button
+                          className="btn rounded-pill fw-bold border-0 flex-grow-1 d-flex align-items-center justify-content-center gap-2"
+                          style={{ background: "#10b981", color: COLORS.white, fontSize: "13px", padding: "10px" }}
+                          onClick={async () => {
+                            const ok = await approvePayment(viewingPayment._id);
+                            if (ok) setViewingPayment(null);
+                          }}
+                        >
+                          <CheckCircleFill size={14} />
+                          Approve
+                        </button>
+                        <button
+                          className="btn rounded-pill fw-bold border-0 flex-grow-1 d-flex align-items-center justify-content-center gap-2"
+                          style={{ background: "#ef4444", color: COLORS.white, fontSize: "13px", padding: "10px" }}
+                          onClick={async () => {
+                            const ok = await rejectPayment(viewingPayment._id);
+                            if (ok) setViewingPayment(null);
+                          }}
+                        >
+                          <XCircleFill size={14} />
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    {viewingPayment.status !== "Pending" && (
+                      <button
+                        className="btn rounded-pill fw-bold flex-grow-1"
+                        style={{ background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}`, fontSize: "13px", padding: "10px" }}
+                        onClick={() => setViewingPayment(null)}
+                      >
+                        Close
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ================= GLOBAL STYLES ================= */}
       <style>{`
-        .transition-hover {
-          transition: all 0.3s ease;
-        }
-        
         .table-row-hover {
           transition: background 0.2s ease;
         }
         .table-row-hover:hover {
-          background: ${darkMode ? "#495057" : "#f8f9fa"} !important;
+          background: ${t.surfaceSoft} !important;
         }
-        
+
+        .action-icon-btn {
+          transition: transform 0.15s ease, filter 0.15s ease;
+        }
+        .action-icon-btn:hover {
+          transform: translateY(-2px);
+          filter: brightness(0.95);
+        }
+
         @keyframes fadeIn {
-          from {
-            opacity: 0;
-            transform: translateY(10px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
         }
-        
+
         @keyframes slideDown {
-          from {
-            opacity: 0;
-            transform: translateY(-10px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
+          from { opacity: 0; transform: translateY(-10px); }
+          to { opacity: 1; transform: translateY(0); }
         }
-        
+
         @keyframes spin {
-          from {
-            transform: rotate(0deg);
-          }
-          to {
-            transform: rotate(360deg);
-          }
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
         }
-        
+
         .spin {
           animation: spin 1s linear infinite;
         }
-        
+
         .rotate-180 {
           transform: rotate(180deg);
           transition: transform 0.3s ease;

@@ -2,6 +2,11 @@ const mongoose = require("mongoose");
 
 const studentProfileSchema = new mongoose.Schema(
   {
+    userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+    required: true,
+},
     fullName: {
       type: String,
       required: true,
@@ -21,6 +26,23 @@ const studentProfileSchema = new mongoose.Schema(
     grade: {
       type: String,
       default: "",
+    },
+
+    // only set for A/L students (grade holds a batch label, e.g. "2027 A/L Batch")
+    classType: {
+      type: String,
+      enum: ["Theory", "Revision", "Paper Class", null],
+      default: null,
+    },
+
+    address: {
+      type: String,
+      default: "",
+    },
+
+    attendance: {
+      type: Number,
+      default: 0,
     },
 
     profileImage: {

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown } from "react-bootstrap-icons";
 import profile from "../assets/profile.png";
+import StudentProfileModal from "../pages/StudentProfile";
 
 function StudentProfileDropdown({
   fullName,
@@ -10,8 +11,10 @@ function StudentProfileDropdown({
   const navigate = useNavigate();
 
   const [showMenu, setShowMenu] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
 
   return (
+    <>
     <div
       className="position-relative d-flex align-items-center"
       style={{ cursor: "pointer" }}
@@ -95,9 +98,10 @@ function StudentProfileDropdown({
 
           <button
             className="btn btn-light w-100 text-start mb-2"
-            onClick={() =>
-              navigate("/studentprofile")
-            }
+            onClick={() => {
+              setShowMenu(false);
+              setShowProfile(true);
+            }}
           >
             View Profile
           </button>
@@ -123,6 +127,12 @@ function StudentProfileDropdown({
         </div>
       )}
     </div>
+
+      <StudentProfileModal
+        show={showProfile}
+        onClose={() => setShowProfile(false)}
+      />
+    </>
   );
 }
 

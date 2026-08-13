@@ -2,61 +2,37 @@ const mongoose = require("mongoose");
 
 const enrollmentSchema = new mongoose.Schema(
   {
-    classId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: "Class",
-    default: null,
-},
-    studentEmail: {
-      type: String,
+    studentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
       required: true,
-    },
-    studentName: {
-      type: String,
-      required: true,
-    },
- teacher: {
-    type: String,
-    required: true,
-},
-teacherName: {
-    type: String,
-    required: true,
-},
-    subject: {
-      type: String,
-      required: true,
-    },
-    grade: {
-      type: String,
-      required: true,
-    },
-        meetingLink: {
-      type: String,
-      default: "", // Removed required: true because physical classes don't need online links
-    },
-   
-    startTime: {
-     type: String,
-     default: "",
     },
 
-    endTime: {
-     type: String,
-     default: "",
+    courseId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Course",
+      required: true,
     },
 
-    date: {
-     type: String,
-     default: "",
-    },
-    
     paymentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Payment",
+      required: true,
     },
+
+    activeFrom: {
+      type: Date,
+      required: true,
+    },
+
+    activeUntil: {
+      type: Date,
+      required: true,
+    },
+
     status: {
       type: String,
+      enum: ["Active", "Expired"],
       default: "Active",
     },
   },

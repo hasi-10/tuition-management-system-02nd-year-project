@@ -1,0 +1,86 @@
+const mongoose = require("mongoose");
+
+// A student's uploaded handwritten-work PDF for a specific StudyMaterial —
+// deliberately NOT the Quiz Submission model (backend/models/Submission.js),
+// which is auto-scored and quiz-specific. This is a plain file upload with
+// no scoring, one row per (student, studyMaterial) upload.
+const studentMaterialSubmissionSchema = new mongoose.Schema(
+  {
+    studentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+
+    // Denormalized at submission time — same convention already used by
+    // Submission/StudyMaterial/MaterialRequest, so list views never need
+    // a populate() chain just to show a name.
+    studentName: {
+      type: String,
+      default: "",
+    },
+
+    courseId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Course",
+      required: true,
+    },
+
+    teacherId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Teacher",
+      required: true,
+    },
+
+    studyMaterialId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "StudyMaterial",
+      required: true,
+    },
+
+    // Denormalized from the StudyMaterial/Course at submission time.
+    materialTitle: {
+      type: String,
+      default: "",
+    },
+
+    subject: {
+      type: String,
+      required: true,
+    },
+
+    grade: {
+      type: String,
+      required: true,
+    },
+
+    classType: {
+      type: String,
+      enum: ["Theory", "Revision", "Paper Class", null],
+      default: null,
+    },
+
+    fileUrl: {
+      type: String,
+      required: true,
+    },
+
+    fileName: {
+      type: String,
+      default: "",
+    },
+
+    // Room to grow (e.g. "Reviewed") without a schema change — every
+    // upload starts here, no separate review workflow exists yet.
+    status: {
+      type: String,
+      enum: ["Submitted"],
+      default: "Submitted",
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model("StudentMaterialSubmission", studentMaterialSubmissionSchema);

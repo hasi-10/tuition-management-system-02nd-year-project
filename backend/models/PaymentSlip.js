@@ -27,6 +27,13 @@ const paymentSlipSchema = new mongoose.Schema({
         required: true
     },
 
+    // only set for A/L slips (grade holds a batch label, e.g. "2027 A/L Batch")
+    classType: {
+        type: String,
+        enum: ["Theory", "Revision", "Paper Class", null],
+        default: null
+    },
+
     month: {
         type: String,
         required: true

@@ -1,571 +1,437 @@
-import React, { useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import React, { useState, useRef, useMemo } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
+import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
+import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
+
 import {
-  Bell,
-  ChevronDown,
-  HouseDoorFill,
-  Calendar3,
-  CreditCard,
-  FileText,
-  Folder,
-  Gear,
-  BoxArrowRight,
-  Book,
-  People,
-  PatchQuestion,
-  PersonCircle,
-  GraphUp,
-  Upload,
-  Clock,
   ArrowLeft,
-  PlayCircle,
-  FileEarmark,
-  CheckCircle,
-  XCircle,
+  CloudUpload,
+  CameraVideo,
+  CameraVideoFill,
+  Calendar3,
+  Clock,
+  XLg,
+  ChevronDown,
+  CheckCircleFill,
+  MortarboardFill,
 } from "react-bootstrap-icons";
 
-import logo from "../../assets/image-removebg-preview.png";
-import profile from "../../assets/profile.png";
+import API from "../../services/api";
 
-function UploadRecording() {
+const COLORS = {
+  primary: "#FF9204",
+  navy: "#001845",
+  navy2: "#0a2a63",
+  white: "#FFFFFF",
+};
+const GREEN = "#16a34a";
+const RED = "#e5262f";
+
+const MAX_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
+
+const CSS = `
+  @keyframes urFade { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes urPop  { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+  .ur-btn  { transition: transform .16s ease, box-shadow .16s ease, filter .16s ease; }
+  .ur-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.03); }
+  .ur-btn:disabled { opacity: .55; cursor: not-allowed; }
+  .ur-drop { transition: border-color .18s ease, background .18s ease; }
+  .ur-select:focus { border-color: ${COLORS.primary} !important; box-shadow: 0 0 0 3px rgba(255,146,4,.15) !important; }
+  .ur-back:hover { color: ${COLORS.primary} !important; }
+`;
+
+function bytesToSize(bytes) {
+  if (!bytes) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  return `${(bytes / Math.pow(1024, i)).toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+
+function TeacherUploadRecording() {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState({
-    subject: "Combined Mathematics",
-    grade: "Grade 12",
-    date: "29/03/2026",
-    startTime: "04:00 PM",
-    endTime: "06:00 PM",
-    topic: "Functions - Introduction",
-    description: "",
-  });
+  const location = useLocation();
+  const inputRef = useRef(null);
 
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadComplete, setUploadComplete] = useState(false);
+  // Entry points:
+  //  - from a course card:      { course, sessions }        -> show session picker
+  //  - from a single session:   { session, course }         -> locked to that class
+  const {
+    session: singleSession = null,
+    course = {},
+    sessions = [],
+  } = location.state || {};
 
-  const handleInputChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+  const darkMode = localStorage.getItem("theme") === "dark";
+
+  const [selectedId, setSelectedId] = useState(singleSession?._id || "");
+  const [file, setFile] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+
+  const activeSession = useMemo(() => {
+    if (singleSession) return singleSession;
+    return sessions.find((s) => s._id === selectedId) || null;
+  }, [singleSession, sessions, selectedId]);
+
+  // ---- theme tokens ----
+  const t = {
+    page: darkMode ? "#050d22" : "#F4F6FB",
+    surface: darkMode ? "#0b1b3d" : COLORS.white,
+    surfaceSoft: darkMode ? "#0f2249" : "#F8FAFC",
+    border: darkMode ? "rgba(255,255,255,0.09)" : "rgba(0,24,69,0.09)",
+    borderStrong: darkMode ? "rgba(255,255,255,0.16)" : "rgba(0,24,69,0.14)",
+    text: darkMode ? "#eef3ff" : "#0b1f42",
+    textMuted: darkMode ? "rgba(255,255,255,0.64)" : "rgba(11,31,66,0.62)",
+    textFaint: darkMode ? "rgba(255,255,255,0.42)" : "rgba(11,31,66,0.40)",
+    shadowSm: darkMode ? "0 1px 2px rgba(0,0,0,.4)" : "0 4px 16px rgba(0,24,69,.05)",
   };
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      // Check file size (2GB limit)
-      if (file.size > 2 * 1024 * 1024 * 1024) {
-        alert("File size exceeds 2GB limit. Please choose a smaller file.");
-        return;
-      }
-      
-      // Check file type
-      const validTypes = ['video/mp4', 'video/quicktime', 'video/x-msvideo'];
-      if (!validTypes.includes(file.type)) {
-        alert("Please upload a valid video file (MP4, MOV, AVI)");
-        return;
-      }
-      
-      setSelectedFile(file);
+  const primaryBtn = { background: COLORS.primary, color: "#fff", border: "none", boxShadow: "0 10px 24px rgba(255,146,4,0.32)" };
+  const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.borderStrong}` };
+  const btnBase = { display: "inline-flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontWeight: 800, fontSize: 14, borderRadius: 999, padding: "13px 26px", cursor: "pointer" };
+
+  const backToClasses = () => navigate("/teacher-classes");
+  const gradeText = course.classType ? `${course.grade} – ${course.classType}` : course.grade;
+
+  const sessionLabel = (s) => {
+    const d = s.date ? new Date(s.date).toLocaleDateString() : "";
+    const time = s.startTime ? ` · ${s.startTime}-${s.endTime}` : "";
+    const status = s.status ? ` (${s.status})` : "";
+    return `${d}${time}${status}`;
+  };
+
+  const validateAndSet = (f) => {
+    setError("");
+    if (!f) return;
+    if (!f.type.startsWith("video/")) {
+      setError("Please choose a video file (MP4, MOV, WebM or MKV).");
+      return;
     }
+    if (f.size > MAX_BYTES) {
+      setError("That file is larger than the 2 GB limit.");
+      return;
+    }
+    setFile(f);
+    setDone(false);
+    setProgress(0);
   };
 
-  const handleUpload = () => {
-    if (!selectedFile) {
-      alert("Please select a video file to upload.");
+  const onDrop = (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (uploading) return;
+    validateAndSet(e.dataTransfer.files?.[0]);
+  };
+
+  const handleUpload = async () => {
+    if (!activeSession?._id) {
+      setError("Please choose which class this recording is for.");
+      return;
+    }
+    if (!file) {
+      setError("Choose a video file first.");
       return;
     }
 
-    setIsUploading(true);
-    setUploadProgress(0);
+    const form = new FormData();
+    form.append("recording", file);
 
-    // Simulate upload progress
-    const interval = setInterval(() => {
-      setUploadProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          setIsUploading(false);
-          setUploadComplete(true);
-          return 100;
+    setUploading(true);
+    setProgress(0);
+    setError("");
+
+    try {
+      // Uses the shared API instance (not a bare axios.post) so the
+      // logged-in teacher's JWT is actually attached — the backend route
+      // now requires it (requireAuth + requireRole) to admit Admin
+      // uploads too, without opening it up to students.
+      await API.post(
+        `/sessions/${activeSession._id}/recording`,
+        form,
+        {
+          headers: { "Content-Type": "multipart/form-data" },
+          onUploadProgress: (e) => {
+            if (e.total) setProgress(Math.round((e.loaded * 100) / e.total));
+          },
         }
-        return prev + 10;
-      });
-    }, 500);
-  };
-
-  const handleCancel = () => {
-    if (window.confirm("Are you sure you want to cancel? Any unsaved progress will be lost.")) {
-      setSelectedFile(null);
-      setUploadProgress(0);
-      setIsUploading(false);
-      setUploadComplete(false);
-      navigate("/teacher-classes");
+      );
+      setDone(true);
+    } catch (err) {
+      console.log(err);
+      setError(err.response?.data?.message || "Upload failed. Please try again.");
+    } finally {
+      setUploading(false);
     }
   };
 
-  const handleReset = () => {
-    setSelectedFile(null);
-    setUploadProgress(0);
-    setIsUploading(false);
-    setUploadComplete(false);
+  const htag = {
+    display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600,
+    background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.16)",
+    borderRadius: 999, padding: "5px 12px", color: "#fff",
   };
 
+  const Step = ({ n, title, desc }) => (
+    <div className="d-flex gap-3 mb-3">
+      <div className="d-grid flex-shrink-0" style={{ width: 30, height: 30, borderRadius: 10, background: "rgba(255,146,4,0.14)", color: COLORS.primary, fontWeight: 800, fontSize: 13, placeItems: "center" }}>
+        {n}
+      </div>
+      <div>
+        <div className="fw-bold" style={{ fontSize: 13, color: t.text }}>{title}</div>
+        <div style={{ fontSize: 12, color: t.textMuted, marginTop: 1, lineHeight: 1.45 }}>{desc}</div>
+      </div>
+    </div>
+  );
+
   return (
-    <div
-      className="container-fluid p-0"
-      style={{
-        background: "#eef2f7",
-        minHeight: "100vh",
-      }}
-    >
+    <div className="container-fluid p-0" style={{ background: t.page, minHeight: "100vh" }}>
+      <style>{CSS}</style>
       <div className="row g-0">
-        {/* Sidebar */}
-        <div
-          className="col-lg-3 col-xl-2 d-flex flex-column justify-content-between"
-          style={{
-            background: "linear-gradient(to bottom,#001a70,#0033cc)",
-            minHeight: "100vh",
-          }}
-        >
-          <div>
-            <div className="text-center py-4">
-              <img
-                src={logo}
-                alt="logo"
-                style={{
-                  width: "180px",
-                }}
-              />
-            </div>
-
-            <div className="px-3">
-              <button
-                className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-                onClick={() => navigate("/teacher-dashboard")}
-              >
-                <HouseDoorFill className="me-3" />
-                Dashboard
-              </button>
-
-              <button
-                className="btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-                onClick={() => navigate("/teacher-classes")}
-              >
-                <Book className="me-3" />
-                My Classes
-              </button>
-
-              <button
-                className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-                onClick={() => navigate("/teacher-students")}
-              >
-                <People className="me-3" />
-                Students
-              </button>
-
-              <NavLink
-                to="/teacher-quizzes"
-                className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-              >
-                <PatchQuestion className="me-3" />
-                Quizzes
-              </NavLink>
-
-              <button
-                className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-                onClick={() => navigate("/teacher-materials")}
-              >
-                <Folder className="me-3" />
-                Study Materials
-              </button>
-
-              <button
-                className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-                onClick={() => navigate("/teacher-payments")}
-              >
-                <CreditCard className="me-3" />
-                Payments
-              </button>
-
-              <button
-                className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-                onClick={() => navigate("/teacher-results")}
-              >
-                <GraphUp className="me-3" />
-                Results
-              </button>
-
-              <button
-                className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-                onClick={() => navigate("/teacher-my-profile")}
-              >
-                <PersonCircle className="me-3" />
-                My Profile
-              </button>
-
-              <button
-                className="btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-                onClick={() => navigate("/teacher-settings")}
-              >
-                <Gear className="me-3" />
-                Settings
-              </button>
-            </div>
-          </div>
-
-          {/* Logout */}
-          <div className="p-3">
-            <button className="btn btn-light w-100 rounded-4 fw-bold p-3">
-              <BoxArrowRight className="me-2" />
-              Logout
-            </button>
-          </div>
+        <div className="col-lg-2">
+          <TeacherSidebar />
         </div>
 
-        {/* Main Content */}
         <div className="col">
-          {/* Top Navbar */}
-          <div className="bg-white shadow-sm px-5 py-3 d-flex justify-content-between align-items-center">
-            <div>
-              <h2 className="fw-bold mb-0">Upload Class Recording</h2>
-              <small className="text-muted">
-                Dashboard &gt; My Classes &gt; Upload Recording
-              </small>
-            </div>
+          <TeacherTopNavbar title="Upload Recording" subtitle="Add a class recording for your students" />
 
-            <div className="d-flex align-items-center">
-              <Bell size={22} className="me-4" />
-              <img
-                src={profile}
-                alt="profile"
-                style={{
-                  width: "55px",
-                  height: "55px",
-                  borderRadius: "50%",
-                  objectFit: "cover",
-                }}
-              />
-              <div className="ms-3">
-                <h5 className="mb-0 fw-bold">User</h5>
-                <small className="text-muted">Teacher</small>
-              </div>
-              <ChevronDown className="ms-3" />
-            </div>
-          </div>
-
-          {/* Page Content */}
-          <div
-            className="container-fluid p-4"
-            style={{
-              background: "#eef2f7",
-              minHeight: "calc(100vh - 80px)",
-            }}
-          >
-            {/* Breadcrumb */}
-            <div className="mb-4">
+          <div className="container-fluid p-4" style={{ background: t.page, minHeight: "calc(100vh - 80px)" }}>
+            <div style={{ maxWidth: 1080 }}>
+              {/* back */}
               <button
-                className="btn btn-outline-secondary rounded-pill px-4"
-                onClick={() => navigate("/teacher-classes")}
+                onClick={backToClasses}
+                className="ur-back d-inline-flex align-items-center gap-2 border-0 mb-3"
+                style={{ background: "none", color: t.textMuted, fontSize: 13, fontWeight: 600, cursor: "pointer" }}
               >
-                <ArrowLeft className="me-2" />
-                Back to Classes
+                <ArrowLeft size={16} /> Back to My Classes
               </button>
-            </div>
 
-            <div className="row">
-              {/* Left Column - Form */}
-              <div className="col-lg-8">
-                <div className="card border-0 shadow rounded-4 p-4">
-                  <h3 className="fw-bold mb-4">Upload Class Recording</h3>
-                  <p className="text-muted mb-4">
-                    Add details and upload the recording for your class
-                  </p>
-
-                  <h5 className="fw-bold mb-3">Class Details</h5>
-                  <div className="row g-3">
-                    <div className="col-md-6">
-                      <label className="form-label fw-bold">
-                        Subject Name <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        className="form-control form-control-lg"
-                        name="subject"
-                        value={formData.subject}
-                        onChange={handleInputChange}
-                      />
-                    </div>
-
-                    <div className="col-md-6">
-                      <label className="form-label fw-bold">
-                        Grade / Class <span className="text-danger">*</span>
-                      </label>
-                      <select
-                        className="form-select form-select-lg"
-                        name="grade"
-                        value={formData.grade}
-                        onChange={handleInputChange}
-                      >
-                        <option value="Grade 6">Grade 6</option>
-                        <option value="Grade 7">Grade 7</option>
-                        <option value="Grade 8">Grade 8</option>
-                        <option value="Grade 9">Grade 9</option>
-                        <option value="Grade 10">Grade 10</option>
-                        <option value="Grade 11">Grade 11</option>
-                        <option value="Grade 12">Grade 12</option>
-                        <option value="Grade 13">Grade 13</option>
-                      </select>
-                    </div>
-
-                    <div className="col-md-6">
-                      <label className="form-label fw-bold">
-                        Date <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        type="date"
-                        className="form-control form-control-lg"
-                        name="date"
-                        value={formData.date}
-                        onChange={handleInputChange}
-                      />
-                    </div>
-
-                    <div className="col-md-3">
-                      <label className="form-label fw-bold">
-                        Start Time <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        type="time"
-                        className="form-control form-control-lg"
-                        name="startTime"
-                        value={formData.startTime}
-                        onChange={handleInputChange}
-                      />
-                    </div>
-
-                    <div className="col-md-3">
-                      <label className="form-label fw-bold">
-                        End Time <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        type="time"
-                        className="form-control form-control-lg"
-                        name="endTime"
-                        value={formData.endTime}
-                        onChange={handleInputChange}
-                      />
-                    </div>
-
-                    <div className="col-12">
-                      <label className="form-label fw-bold">
-                        Topic Covered <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        className="form-control form-control-lg"
-                        name="topic"
-                        value={formData.topic}
-                        onChange={handleInputChange}
-                        placeholder="Enter topic covered in this class"
-                      />
-                    </div>
-
-                    <div className="col-12">
-                      <label className="form-label fw-bold">
-                        Description <span className="text-muted">(Optional)</span>
-                      </label>
-                      <textarea
-                        className="form-control form-control-lg"
-                        rows="3"
-                        name="description"
-                        value={formData.description}
-                        onChange={handleInputChange}
-                        placeholder="Add a short description about this recording..."
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Column - Guidelines */}
-              <div className="col-lg-4">
-                <div className="card border-0 shadow rounded-4 p-4 mb-4">
-                  <h5 className="fw-bold mb-3">
-                    <CheckCircle className="me-2 text-success" />
-                    Recording Guidelines
-                  </h5>
-                  <ul className="list-unstyled">
-                    <li className="mb-2">
-                      <CheckCircle size={16} className="me-2 text-success" />
-                      Upload clear and high quality videos
-                    </li>
-                    <li className="mb-2">
-                      <CheckCircle size={16} className="me-2 text-success" />
-                      Recommended format: MP4
-                    </li>
-                    <li className="mb-2">
-                      <CheckCircle size={16} className="me-2 text-success" />
-                      Maximum file size: 2GB
-                    </li>
-                    <li className="mb-2">
-                      <CheckCircle size={16} className="me-2 text-success" />
-                      Ensure good audio quality
-                    </li>
-                    <li className="mb-2">
-                      <CheckCircle size={16} className="me-2 text-success" />
-                      Add relevant topic and description
-                    </li>
-                  </ul>
-                </div>
-
-                {/* Preview */}
-                <div className="card border-0 shadow rounded-4 p-4">
-                  <h5 className="fw-bold mb-3">Preview</h5>
-                  {selectedFile ? (
-                    <div className="text-center">
-                      <video
-                        src={URL.createObjectURL(selectedFile)}
-                        controls
-                        style={{
-                          width: "100%",
-                          maxHeight: "200px",
-                          borderRadius: "10px",
-                        }}
-                      />
-                      <p className="text-muted mt-2 small">{selectedFile.name}</p>
-                    </div>
-                  ) : (
-                    <div className="text-center py-4">
-                      <PlayCircle size={48} className="text-muted" />
-                      <p className="text-muted mt-2">No video uploaded yet</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Upload Section */}
-            <div className="card border-0 shadow rounded-4 p-4 mt-4">
-              <h5 className="fw-bold mb-3">Upload Recording</h5>
-              
+              {/* ---------- HERO ---------- */}
               <div
-                className="border border-2 rounded-4 text-center p-5"
+                className="rounded-4 p-4 mb-4"
                 style={{
-                  borderStyle: "dashed",
-                  borderColor: "#dee2e6",
-                  background: "#f8f9fa",
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.currentTarget.style.borderColor = "#0d6efd";
-                  e.currentTarget.style.background = "#e7f1ff";
-                }}
-                onDragLeave={(e) => {
-                  e.preventDefault();
-                  e.currentTarget.style.borderColor = "#dee2e6";
-                  e.currentTarget.style.background = "#f8f9fa";
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  e.currentTarget.style.borderColor = "#dee2e6";
-                  e.currentTarget.style.background = "#f8f9fa";
-                  const file = e.dataTransfer.files[0];
-                  if (file) {
-                    handleFileChange({ target: { files: [file] } });
-                  }
+                  position: "relative", overflow: "hidden", color: "#fff",
+                  background: `linear-gradient(120deg, ${COLORS.navy} 0%, ${COLORS.navy2} 60%, #123a7e 100%)`,
                 }}
               >
-                {uploadComplete ? (
-                  <div>
-                    <CheckCircle size={64} className="text-success mb-3" />
-                    <h4 className="fw-bold text-success">Upload Complete!</h4>
-                    <p className="text-muted">
-                      Your recording has been successfully uploaded.
-                    </p>
-                    <button
-                      className="btn btn-success rounded-pill px-4"
-                      onClick={handleReset}
-                    >
-                      Upload Another File
-                    </button>
+                <div
+                  style={{
+                    position: "absolute", right: -40, top: -60, width: 240, height: 240, borderRadius: "50%",
+                    background: "radial-gradient(circle, rgba(255,146,4,.5), transparent 60%)", filter: "blur(8px)",
+                  }}
+                />
+                <div className="d-flex align-items-center gap-3 flex-wrap" style={{ position: "relative", zIndex: 1 }}>
+                  <div
+                    className="d-grid flex-shrink-0"
+                    style={{ width: 56, height: 56, borderRadius: 16, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.18)", placeItems: "center" }}
+                  >
+                    <CameraVideoFill size={26} color="#fff" />
                   </div>
-                ) : isUploading ? (
                   <div>
-                    <div className="spinner-border text-primary mb-3" role="status">
-                      <span className="visually-hidden">Loading...</span>
-                    </div>
-                    <h4 className="fw-bold">Uploading...</h4>
-                    <p className="text-muted">{uploadProgress}% complete</p>
-                    <div className="progress" style={{ height: "10px" }}>
-                      <div
-                        className="progress-bar progress-bar-striped progress-bar-animated"
-                        role="progressbar"
-                        style={{ width: `${uploadProgress}%` }}
-                        aria-valuenow={uploadProgress}
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                      />
+                    <h2 className="fw-bold mb-0" style={{ fontSize: 21, letterSpacing: "-.02em" }}>
+                      {course.subject || "Class"} — Class Recording
+                    </h2>
+                    <div className="d-flex gap-2 flex-wrap mt-2">
+                      {gradeText && (
+                        <span style={htag}><MortarboardFill size={13} /> {gradeText}</span>
+                      )}
+                      {activeSession?.date && (
+                        <span style={htag}><Calendar3 size={13} /> {new Date(activeSession.date).toLocaleDateString()}</span>
+                      )}
+                      {activeSession?.startTime && (
+                        <span style={htag}><Clock size={13} /> {activeSession.startTime} – {activeSession.endTime}</span>
+                      )}
                     </div>
                   </div>
-                ) : (
-                  <>
-                    <Upload size={48} className="text-muted mb-3" />
-                    <h5 className="fw-bold">Drag and drop your video here</h5>
-                    <p className="text-muted">or</p>
-                    <input
-                      type="file"
-                      id="videoUpload"
-                      className="d-none"
-                      accept="video/*"
-                      onChange={handleFileChange}
-                    />
-                    <label
-                      htmlFor="videoUpload"
-                      className="btn btn-primary rounded-pill px-5"
-                    >
-                      Browse File
-                    </label>
-                    <p className="text-muted mt-3 small">
-                      Supported formats: MP4, MOV, AVI (Max size: 2GB)
-                    </p>
-                    {selectedFile && (
-                      <div className="alert alert-info mt-3 mb-0">
-                        <FileEarmark className="me-2" />
-                        Selected: <strong>{selectedFile.name}</strong>
-                        <br />
-                        <small>
-                          Size: {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
-                        </small>
-                      </div>
-                    )}
-                  </>
-                )}
+                  <div
+                    className="ms-auto d-none d-sm-block"
+                    style={{ background: COLORS.primary, color: "#fff", fontWeight: 800, fontSize: 12, borderRadius: 999, padding: "8px 16px", boxShadow: "0 8px 20px rgba(255,146,4,.35)" }}
+                  >
+                    {done ? "Uploaded" : file ? "Ready to upload" : "Add a video"}
+                  </div>
+                </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="d-flex gap-3 justify-content-end mt-4">
-                <button
-                  className="btn btn-outline-secondary btn-lg rounded-pill px-5"
-                  onClick={handleCancel}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="btn btn-primary btn-lg rounded-pill px-5"
-                  onClick={handleUpload}
-                  disabled={!selectedFile || isUploading || uploadComplete}
-                >
-                  <Upload className="me-2" />
-                  {uploadComplete ? "Uploaded" : "Upload Recording"}
-                </button>
+              {/* ---------- GRID ---------- */}
+              <div className="row g-4">
+                {/* MAIN */}
+                <div className="col-lg-7">
+                  <div className="rounded-4 p-4 h-100" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: t.shadowSm }}>
+                    {done ? (
+                      <div className="text-center py-4" style={{ animation: "urPop .25s ease" }}>
+                        <div className="d-flex align-items-center justify-content-center rounded-circle mx-auto mb-3" style={{ width: 72, height: 72, background: "rgba(22,163,74,0.14)", color: GREEN }}>
+                          <CheckCircleFill size={38} />
+                        </div>
+                        <h4 className="fw-bold mb-1" style={{ color: t.text }}>Recording uploaded!</h4>
+                        <p style={{ color: t.textMuted, fontSize: 13.5 }}>
+                          Your students can now watch <strong>{file?.name}</strong>.
+                        </p>
+                        <div className="d-flex gap-2 justify-content-center mt-3">
+                          <button className="ur-btn" style={{ ...btnBase, ...primaryBtn }} onClick={backToClasses}>Back to My Classes</button>
+                          <button className="ur-btn" style={{ ...btnBase, ...ghostBtn }} onClick={() => { setFile(null); setDone(false); setProgress(0); }}>Upload another</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <h5 className="fw-bold mb-1" style={{ fontSize: 15, color: t.text }}>Upload video</h5>
+                        <div style={{ fontSize: 12, color: t.textMuted, marginBottom: 18 }}>
+                          Choose the class this belongs to, then drop in your recording.
+                        </div>
+
+                        {/* session picker (only when arriving from a course card) */}
+                        {!singleSession && (
+                          <div className="mb-4">
+                            <label className="fw-bold d-block mb-2" style={{ fontSize: 12.5, color: t.text }}>
+                              Which class is this recording for?
+                            </label>
+                            {sessions.length === 0 ? (
+                              <div className="rounded-3" style={{ background: t.surfaceSoft, color: t.textFaint, fontSize: 13, padding: "14px 16px", border: `1px dashed ${t.borderStrong}` }}>
+                                This course has no class sessions yet.
+                              </div>
+                            ) : (
+                              <div style={{ position: "relative" }}>
+                                <select
+                                  className="ur-select"
+                                  value={selectedId}
+                                  onChange={(e) => setSelectedId(e.target.value)}
+                                  style={{
+                                    width: "100%", appearance: "none", WebkitAppearance: "none", fontFamily: "inherit",
+                                    fontSize: 13.5, fontWeight: 600, color: t.text, background: t.surfaceSoft,
+                                    border: `1px solid ${t.borderStrong}`, borderRadius: 13, padding: "13px 40px 13px 14px", outline: "none", cursor: "pointer",
+                                  }}
+                                >
+                                  <option value="">Select a class session…</option>
+                                  {sessions.map((s) => (
+                                    <option key={s._id} value={s._id}>{sessionLabel(s)}</option>
+                                  ))}
+                                </select>
+                                <ChevronDown size={16} style={{ position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)", color: t.textMuted, pointerEvents: "none" }} />
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* dropzone */}
+                        <div
+                          className="ur-drop rounded-4 text-center"
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => !uploading && inputRef.current?.click()}
+                          onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !uploading) inputRef.current?.click(); }}
+                          onDragOver={(e) => { e.preventDefault(); if (!uploading) setDragOver(true); }}
+                          onDragLeave={() => setDragOver(false)}
+                          onDrop={onDrop}
+                          style={{
+                            border: `2px dashed ${dragOver ? COLORS.primary : t.borderStrong}`,
+                            background: dragOver
+                              ? "rgba(255,146,4,0.07)"
+                              : `radial-gradient(120% 120% at 50% 0%, rgba(255,146,4,.05), transparent 60%), ${t.surfaceSoft}`,
+                            padding: "44px 24px",
+                            cursor: uploading ? "not-allowed" : "pointer",
+                          }}
+                        >
+                          <div
+                            className="d-grid mx-auto mb-3"
+                            style={{ width: 70, height: 70, borderRadius: 20, background: "linear-gradient(135deg, rgba(255,146,4,.18), rgba(255,146,4,.08))", color: COLORS.primary, border: "1px solid rgba(255,146,4,.2)", placeItems: "center" }}
+                          >
+                            <CloudUpload size={32} />
+                          </div>
+                          <h5 className="fw-bold mb-1" style={{ color: t.text, fontSize: 15.5 }}>Drag &amp; drop your video here</h5>
+                          <p className="mb-0" style={{ color: t.textMuted, fontSize: 12.5 }}>
+                            or <span style={{ color: COLORS.primary, fontWeight: 800, textDecoration: "underline" }}>browse files</span> from your computer
+                          </p>
+                          <div className="d-inline-flex gap-2 mt-3 flex-wrap justify-content-center">
+                            {["MP4", "MOV", "WebM", "MKV", "up to 2 GB"].map((x) => (
+                              <span key={x} style={{ fontSize: 10.5, fontWeight: 700, color: t.textFaint, background: t.surface, border: `1px solid ${t.border}`, borderRadius: 7, padding: "3px 8px" }}>
+                                {x}
+                              </span>
+                            ))}
+                          </div>
+                          <input ref={inputRef} type="file" accept="video/*" hidden onChange={(e) => validateAndSet(e.target.files?.[0])} />
+                        </div>
+
+                        {error && (
+                          <div className="rounded-3 mt-3 d-flex align-items-center gap-2" style={{ background: "rgba(229,38,47,0.10)", color: RED, border: "1px solid rgba(229,38,47,0.25)", padding: "10px 14px", fontSize: 12.5, fontWeight: 600 }}>
+                            <XLg size={13} /> {error}
+                          </div>
+                        )}
+
+                        {/* selected file + progress */}
+                        {file && (
+                          <div className="d-flex align-items-center gap-3 rounded-4 mt-3" style={{ background: t.surfaceSoft, border: `1px solid ${t.border}`, padding: "15px 16px", animation: "urFade .2s ease" }}>
+                            <div className="d-grid flex-shrink-0" style={{ width: 48, height: 48, borderRadius: 13, background: "linear-gradient(135deg,#FF9204,#ffb64d)", color: "#fff", placeItems: "center" }}>
+                              <CameraVideo size={22} />
+                            </div>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div className="fw-bold text-truncate" style={{ fontSize: 13.5, color: t.text }}>{file.name}</div>
+                              <div style={{ fontSize: 12, color: t.textMuted }}>{bytesToSize(file.size)}</div>
+                              {(uploading || progress > 0) && (
+                                <>
+                                  <div style={{ height: 9, borderRadius: 999, background: darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,24,69,0.08)", overflow: "hidden", marginTop: 11 }}>
+                                    <div style={{ height: "100%", width: `${progress}%`, borderRadius: 999, background: "linear-gradient(90deg,#FF9204,#ffb64d)", transition: "width .2s ease" }} />
+                                  </div>
+                                  <div className="d-flex justify-content-between" style={{ fontSize: 11.5, color: t.textMuted, fontWeight: 700, marginTop: 8 }}>
+                                    <span>{uploading ? `Uploading… ${progress}%` : progress === 100 ? "Complete" : `${progress}%`}</span>
+                                    <span>{bytesToSize((file.size * progress) / 100)} / {bytesToSize(file.size)}</span>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                            {!uploading && (
+                              <button
+                                title="Remove file"
+                                onClick={() => { setFile(null); setProgress(0); setError(""); }}
+                                className="d-grid flex-shrink-0"
+                                style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${t.borderStrong}`, background: t.surface, color: t.text, placeItems: "center", cursor: "pointer" }}
+                              >
+                                <XLg size={14} />
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {/* actions */}
+                        <div className="d-flex gap-2 mt-4">
+                          <button className="ur-btn" style={{ ...btnBase, ...primaryBtn }} onClick={handleUpload} disabled={!file || uploading || !activeSession}>
+                            <CloudUpload size={16} />
+                            {uploading ? "Uploading…" : "Upload recording"}
+                          </button>
+                          <button className="ur-btn" style={{ ...btnBase, ...ghostBtn }} onClick={backToClasses} disabled={uploading}>
+                            Cancel
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* SIDE PANEL */}
+                <div className="col-lg-5">
+                  <div className="rounded-4 p-4 h-100" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: t.shadowSm }}>
+                    <h5 className="fw-bold mb-1" style={{ fontSize: 15, color: t.text }}>How it works</h5>
+                    <div style={{ fontSize: 12, color: t.textMuted, marginBottom: 18 }}>Three quick steps</div>
+
+                    <Step n="1" title="Pick the class" desc="Select which session this recording belongs to." />
+                    <Step n="2" title="Add your video" desc="Drag & drop or browse — MP4, MOV, WebM or MKV." />
+                    <Step n="3" title="Publish" desc="Students see it instantly under the class." />
+
+                    <div className="d-flex gap-2 rounded-4 mt-2" style={{ background: "rgba(22,163,74,0.12)", border: "1px solid rgba(22,163,74,0.22)", padding: 14 }}>
+                      <CheckCircleFill size={16} color={GREEN} style={{ flexShrink: 0, marginTop: 1 }} />
+                      <p className="mb-0" style={{ fontSize: 12, color: "#0b7a35", fontWeight: 600, lineHeight: 1.5 }}>
+                        Tip: keep videos at 1080p or lower to upload faster. Uploading a new file replaces the old recording for that class.
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
+          
         </div>
       </div>
     </div>
   );
 }
 
-export default UploadRecording;
+export default TeacherUploadRecording;

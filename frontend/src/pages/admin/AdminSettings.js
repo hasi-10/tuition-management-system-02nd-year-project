@@ -1,620 +1,263 @@
 import React, { useState, useEffect } from "react";
 
 import {
-  PersonCircle,
-  ShieldLockFill,
+  EnvelopeFill,
   PaletteFill,
   BellFill,
-  EnvelopeFill,
   InfoCircleFill,
   SaveFill,
+  CheckCircleFill,
 } from "react-bootstrap-icons";
 
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 
-function AdminSettings() {
+// Brand palette — only these four colors are used anywhere in this file.
+// Orange is reserved for the single primary action ("Save changes") and
+// the active nav-rail item's icon. Navy is the real second accent —
+// active nav-rail background, toggle switches (via accent-color), and
+// the "Online" server status badge. No bootstrap primary/warning/
+// success/info, no black.
+const COLORS = {
+  primary: "#FF9204",
+  navy: "#001845",
+  bg: "#F8FAFC",
+  white: "#FFFFFF",
+};
 
+const SECTIONS = [
+  { key: "email", label: "Email settings", icon: EnvelopeFill },
+  { key: "theme", label: "Theme", icon: PaletteFill },
+  { key: "notifications", label: "Notifications", icon: BellFill },
+  { key: "system", label: "System info", icon: InfoCircleFill },
+];
+
+function AdminSettings() {
   const [darkMode, setDarkMode] = useState(false);
+  const [activeSection, setActiveSection] = useState("email");
 
   useEffect(() => {
-
     const savedTheme = localStorage.getItem("theme");
-
     setDarkMode(savedTheme === "dark");
-
   }, []);
 
-  return (
-
-<div className="container-fluid p-0">
-
-<div className="row g-0">
-
-<AdminSidebar />
-
-<div
-className="col-lg-9 col-xl-10"
-style={{
-background: darkMode ? "#2f343a" : "#eef2f7",
-minHeight: "100vh",
-}}
->
-
-<AdminTopNavbar
-title="Settings"
-subtitle="Manage your system preferences"
-/>
-
-<div className="container-fluid p-4">
-
-{/* ================= PROFILE ================= */}
-
-<div
-className="card border-0 shadow rounded-4 mb-4"
-style={{
-background: darkMode ? "#3a4047" : "#ffffff",
-color: darkMode ? "#ffffff" : "#000000",
-}}
->
-
-<div className="card-body p-4">
-
-<h3 className="fw-bold mb-4">
-
-<PersonCircle className="me-2 text-primary"/>
-
-Administrator Profile
-
-</h3>
-
-<div className="row">
-
-<div className="col-md-6 mb-3">
-
-<label className="form-label">
-
-Full Name
-
-</label>
-
-<input
-className="form-control"
-defaultValue="System Administrator"
-/>
-
-</div>
-
-<div className="col-md-6 mb-3">
-
-<label className="form-label">
-
-Email
-
-</label>
-
-<input
-className="form-control"
-defaultValue="admin@gmail.com"
-/>
-
-</div>
-
-<div className="col-md-6 mb-3">
-
-<label className="form-label">
-
-Phone Number
-
-</label>
-
-<input
-className="form-control"
-defaultValue="0771234567"
-/>
-
-</div>
-
-<div className="col-md-6 mb-3">
-
-<label className="form-label">
-
-Username
-
-</label>
-
-<input
-className="form-control"
-defaultValue="admin"
-/>
-
-</div>
-
-</div>
-
-</div>
-{/* ================= SECURITY ================= */}
-
-<div
-className="card border-0 shadow rounded-4 mb-4"
-style={{
-background: darkMode ? "#3a4047" : "#ffffff",
-color: darkMode ? "#ffffff" : "#000000",
-}}
->
-
-<div className="card-body p-4">
-
-<h3 className="fw-bold mb-4">
-
-<ShieldLockFill className="me-2 text-danger"/>
-
-Security Settings
-
-</h3>
-
-<div className="row">
-
-<div className="col-md-4 mb-3">
-
-<label className="form-label">
-
-Current Password
-
-</label>
-
-<input
-type="password"
-className="form-control"
-placeholder="********"
-/>
-
-</div>
-
-<div className="col-md-4 mb-3">
-
-<label className="form-label">
-
-New Password
-
-</label>
-
-<input
-type="password"
-className="form-control"
-placeholder="********"
-/>
-
-</div>
-
-<div className="col-md-4 mb-3">
-
-<label className="form-label">
-
-Confirm Password
-
-</label>
-
-<input
-type="password"
-className="form-control"
-placeholder="********"
-/>
-
-</div>
-
-</div>
-
-<div className="text-end">
-
-<button className="btn btn-danger rounded-pill px-4">
-
-<ShieldLockFill className="me-2"/>
-
-Change Password
-
-</button>
-
-</div>
-
-</div>
-
-</div>
-
-{/* ================= EMAIL SETTINGS ================= */}
-
-<div
-className="card border-0 shadow rounded-4 mb-4"
-style={{
-background: darkMode ? "#3a4047" : "#ffffff",
-color: darkMode ? "#ffffff" : "#000000",
-}}
->
-
-<div className="card-body p-4">
-
-<h3 className="fw-bold mb-4">
-
-<EnvelopeFill className="me-2 text-primary"/>
-
-Email Settings
-
-</h3>
-
-<div className="form-check form-switch mb-3">
-
-<input
-className="form-check-input"
-type="checkbox"
-defaultChecked
-/>
-
-<label className="form-check-label">
-
-Receive payment notifications
-
-</label>
-
-</div>
-
-<div className="form-check form-switch mb-3">
-
-<input
-className="form-check-input"
-type="checkbox"
-defaultChecked
-/>
-
-<label className="form-check-label">
-
-Receive new student registration emails
-
-</label>
-
-</div>
-
-<div className="form-check form-switch">
-
-<input
-className="form-check-input"
-type="checkbox"
-/>
-
-<label className="form-check-label">
-
-Receive weekly system reports
-
-</label>
-
-</div>
-
-</div>
-
-</div>
-
-
-{/* ================= THEME ================= */}
-
-<div
-  className="card border-0 shadow rounded-4 mb-4"
-  style={{
-    background: darkMode ? "#3a4047" : "#ffffff",
-    color: darkMode ? "#ffffff" : "#000000",
-  }}
->
-
-  <div className="card-body p-4">
-
-    <h3 className="fw-bold mb-4">
-
-      <PaletteFill className="me-2 text-warning" />
-
-      Theme
-
-    </h3>
-
-    <div className="form-check form-switch mb-4">
-
-      <input
-        className="form-check-input"
-        type="checkbox"
-        id="darkMode"
-        checked={darkMode}
-        onChange={(e) => {
-          const enabled = e.target.checked;
-
-          setDarkMode(enabled);
-
-          localStorage.setItem(
-            "theme",
-            enabled ? "dark" : "light"
-          );
-        }}
-      />
-
-      <label
-        className="form-check-label ms-2"
-        htmlFor="darkMode"
-      >
-        Dark Mode
-      </label>
-
-    </div>
-
-
-
-  </div>
-
-</div>
-
-  {/* Notifications */}
-
-  <div className="col-lg-6 mb-4">
-
+  // ---- theme tokens (derived only from navy / orange / white / bg) ----
+  const t = {
+    page: darkMode ? COLORS.navy : COLORS.bg,
+    surface: darkMode ? "rgba(255,255,255,0.06)" : COLORS.white,
+    surfaceSoft: darkMode ? "rgba(255,255,255,0.04)" : COLORS.bg,
+    border: darkMode ? "rgba(255,255,255,0.12)" : "rgba(0,24,69,0.10)",
+    text: darkMode ? COLORS.white : COLORS.navy,
+    textMuted: darkMode ? "rgba(255,255,255,0.6)" : "rgba(0,24,69,0.55)",
+    textFaint: darkMode ? "rgba(255,255,255,0.4)" : "rgba(0,24,69,0.35)",
+  };
+
+  const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
+  const primaryBtn = { background: COLORS.primary, color: COLORS.white, border: "none", boxShadow: "0 6px 16px rgba(255,146,4,0.30)" };
+
+  const ToggleRow = ({ label, defaultChecked, checked, onChange, isLast }) => (
     <div
-      className="card border-0 shadow rounded-4 h-100"
-      style={{
-        background: darkMode ? "#3a4047" : "#ffffff",
-        color: darkMode ? "#ffffff" : "#000000",
-      }}
+      className="d-flex align-items-center justify-content-between py-3"
+      style={{ borderBottom: isLast ? "none" : `1px solid ${t.border}` }}
     >
-
-      <div className="card-body p-4">
-
-        <h3 className="fw-bold mb-4">
-
-          <BellFill className="me-2 text-success" />
-
-          Notification Settings
-
-        </h3>
-
-        <div className="form-check form-switch mb-3">
-
-          <input
-            className="form-check-input"
-            type="checkbox"
-            defaultChecked
-          />
-
-          <label className="form-check-label">
-
-            Enable System Notifications
-
-          </label>
-
-        </div>
-
-        <div className="form-check form-switch mb-3">
-
-          <input
-            className="form-check-input"
-            type="checkbox"
-            defaultChecked
-          />
-
-          <label className="form-check-label">
-
-            Payment Notifications
-
-          </label>
-
-        </div>
-
-        <div className="form-check form-switch mb-3">
-
-          <input
-            className="form-check-input"
-            type="checkbox"
-            defaultChecked
-          />
-
-          <label className="form-check-label">
-
-            Quiz Notifications
-
-          </label>
-
-        </div>
-
-        <div className="form-check form-switch">
-
-          <input
-            className="form-check-input"
-            type="checkbox"
-            defaultChecked
-          />
-
-          <label className="form-check-label">
-
-            Delivery Notifications
-
-          </label>
-
-        </div>
-
+      <span style={{ fontSize: "13.5px", color: t.text }}>{label}</span>
+      <div className="form-check form-switch mb-0">
+        <input
+          className="form-check-input"
+          type="checkbox"
+          defaultChecked={defaultChecked}
+          checked={checked}
+          onChange={onChange}
+          style={{ width: "40px", height: "22px", cursor: "pointer", accentColor: COLORS.navy }}
+        />
       </div>
-
     </div>
+  );
 
-  </div>
-
-</div>
-{/* ================= SYSTEM INFORMATION ================= */}
-
-<div
-  className="card border-0 shadow rounded-4 mb-4"
-  style={{
-    background: darkMode ? "#3a4047" : "#ffffff",
-    color: darkMode ? "#ffffff" : "#000000",
-  }}
->
-
-  <div className="card-body p-4">
-
-    <h3 className="fw-bold mb-4">
-
-      <InfoCircleFill className="me-2 text-info" />
-
-      System Information
-
-    </h3>
-
-    <div className="row">
-
-      <div className="col-md-6">
-
-        <table className="table">
-
-          <tbody>
-
-            <tr>
-
-              <th>System Name</th>
-
-              <td>O'ගුරු Tuition Management System</td>
-
-            </tr>
-
-            <tr>
-
-              <th>Version</th>
-
-              <td>1.0.0</td>
-
-            </tr>
-
-            <tr>
-
-              <th>Database</th>
-
-              <td>MongoDB Atlas</td>
-
-            </tr>
-
-            <tr>
-
-              <th>Frontend</th>
-
-              <td>React.js</td>
-
-            </tr>
-
-          </tbody>
-
-        </table>
-
-      </div>
-
-      <div className="col-md-6">
-
-        <table className="table">
-
-          <tbody>
-
-            <tr>
-
-              <th>Backend</th>
-
-              <td>Node.js / Express.js</td>
-
-            </tr>
-
-            <tr>
-
-              <th>Last Backup</th>
-
-              <td>Today - 09:30 AM</td>
-
-            </tr>
-
-            <tr>
-
-              <th>Server Status</th>
-
-              <td>
-
-                <span className="badge bg-success">
-
-                  Online
-
-                </span>
-
-              </td>
-
-            </tr>
-
-            <tr>
-
-              <th>Administrator</th>
-
-              <td>System Admin</td>
-
-            </tr>
-
-          </tbody>
-
-        </table>
-
-      </div>
-
+  const InfoRow = ({ label, value, isLast }) => (
+    <div
+      className="d-flex align-items-center justify-content-between py-3"
+      style={{ borderBottom: isLast ? "none" : `1px solid ${t.border}` }}
+    >
+      <span style={{ fontSize: "12.5px", color: t.textMuted }}>{label}</span>
+      <span className="fw-bold" style={{ fontSize: "13px", color: t.text }}>
+        {value}
+      </span>
     </div>
+  );
 
-  </div>
+  const emailToggles = [
+    { label: "Receive payment notifications", defaultChecked: true },
+    { label: "Receive new student registration emails", defaultChecked: true },
+    { label: "Receive weekly system reports", defaultChecked: false },
+  ];
 
-</div>
+  const notificationToggles = [
+    { label: "Enable system notifications", defaultChecked: true },
+    { label: "Payment notifications", defaultChecked: true },
+    { label: "Quiz notifications", defaultChecked: true },
+    { label: "Delivery notifications", defaultChecked: true },
+  ];
 
-{/* ================= ACTION BUTTONS ================= */}
+  const systemInfoLeft = [
+    { label: "System name", value: "O'guru Online Institute" },
+    { label: "Version", value: "1.0.0" },
+    { label: "Database", value: "MongoDB Atlas" },
+    { label: "Frontend", value: "React.js" },
+  ];
 
-<div
-  className="card border-0 shadow rounded-4"
-  style={{
-    background: darkMode ? "#3a4047" : "#ffffff",
-  }}
->
+  const systemInfoRight = [
+    { label: "Backend", value: "Node.js / Express.js" },
+    { label: "Last backup", value: "Today - 09:30 AM" },
+    { label: "Administrator", value: "System Admin" },
+  ];
 
-  <div className="card-body">
+  const activeMeta = SECTIONS.find((s) => s.key === activeSection);
 
-    <div className="d-flex justify-content-end gap-3">
+  return (
+    <div className="container-fluid p-0" style={{ minHeight: "100vh", overflow: "hidden" }}>
+      <div className="row g-0">
+        <AdminSidebar />
 
-      <button
-        className="btn btn-outline-secondary rounded-pill px-4"
-        onClick={() => window.location.reload()}
-      >
+        <div className="col-lg-9 col-xl-10" style={{ background: t.page, minHeight: "100vh" }}>
+          <AdminTopNavbar title="Settings" subtitle="Manage your system preferences" />
 
-        Reset Settings
+          <div className="container-fluid p-4">
+            <div className="row g-4">
+              {/* ================= LEFT: SETTINGS NAV RAIL ================= */}
+              <div className="col-lg-3">
+                <div className="rounded-4 p-3" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
+                  <div
+                    className="fw-bold px-2 pb-2 mb-1"
+                    style={{ fontSize: "11px", color: t.textFaint, textTransform: "uppercase", letterSpacing: "0.5px" }}
+                  >
+                    Settings
+                  </div>
 
-      </button>
+                  {SECTIONS.map((section) => {
+                    const active = activeSection === section.key;
+                    return (
+                      <button
+                        key={section.key}
+                        className="btn w-100 d-flex align-items-center gap-2 text-start border-0 rounded-3 mb-1"
+                        style={{
+                          padding: "10px 12px",
+                          background: active ? COLORS.navy : "transparent",
+                          color: active ? COLORS.white : t.text,
+                          fontWeight: active ? 700 : 600,
+                          fontSize: "12.5px",
+                        }}
+                        onClick={() => setActiveSection(section.key)}
+                      >
+                        <section.icon size={15} color={active ? COLORS.primary : t.textMuted} />
+                        {section.label}
+                      </button>
+                    );
+                  })}
 
-      <button
-        className="btn btn-primary rounded-pill px-4"
-        onClick={() => alert("Settings saved successfully!")}
-      >
+                  <div className="d-flex align-items-center gap-2 px-2 pt-3 mt-2" style={{ borderTop: `1px solid ${t.border}` }}>
+                    <span className="rounded-circle" style={{ width: "8px", height: "8px", background: COLORS.navy, display: "inline-block" }} />
+                    <span style={{ fontSize: "11px", color: t.textMuted }}>Server online</span>
+                  </div>
+                </div>
+              </div>
 
-        <SaveFill className="me-2" />
+              {/* ================= RIGHT: ACTIVE SECTION CONTENT ================= */}
+              <div className="col-lg-9">
+                <div className="rounded-4 p-4 mb-3" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
+                  <h6 className="fw-bold mb-1" style={{ color: t.text }}>
+                    {activeMeta.label}
+                  </h6>
+                  <small style={{ color: t.textMuted, fontSize: "12px" }} className="d-block mb-4">
+                    {activeSection === "email" && "Choose which emails you want to receive"}
+                    {activeSection === "theme" && "Customize how the admin panel looks"}
+                    {activeSection === "notifications" && "Control which in-app alerts you get"}
+                    {activeSection === "system" && "Details about the current system build"}
+                  </small>
 
-        Save Changes
+                  {activeSection === "email" &&
+                    emailToggles.map((row, i) => (
+                      <ToggleRow
+                        key={row.label}
+                        label={row.label}
+                        defaultChecked={row.defaultChecked}
+                        isLast={i === emailToggles.length - 1}
+                      />
+                    ))}
 
-      </button>
+                  {activeSection === "theme" && (
+                    <ToggleRow
+                      label="Dark mode"
+                      checked={darkMode}
+                      onChange={(e) => {
+                        const enabled = e.target.checked;
+                        setDarkMode(enabled);
+                        localStorage.setItem("theme", enabled ? "dark" : "light");
+                      }}
+                      isLast
+                    />
+                  )}
 
-    </div>
+                  {activeSection === "notifications" &&
+                    notificationToggles.map((row, i) => (
+                      <ToggleRow
+                        key={row.label}
+                        label={row.label}
+                        defaultChecked={row.defaultChecked}
+                        isLast={i === notificationToggles.length - 1}
+                      />
+                    ))}
 
-  </div>
+                  {activeSection === "system" && (
+                    <div className="row">
+                      <div className="col-md-6">
+                        {systemInfoLeft.map((row, i) => (
+                          <InfoRow key={row.label} label={row.label} value={row.value} isLast={i === systemInfoLeft.length - 1} />
+                        ))}
+                      </div>
+                      <div className="col-md-6">
+                        {systemInfoRight.map((row) => (
+                          <InfoRow key={row.label} label={row.label} value={row.value} isLast={false} />
+                        ))}
+                        <div className="d-flex align-items-center justify-content-between py-3">
+                          <span style={{ fontSize: "12.5px", color: t.textMuted }}>Server status</span>
+                          <span
+                            className="rounded-pill px-3 py-1 fw-bold d-inline-flex align-items-center gap-1"
+                            style={{ background: COLORS.navy, color: COLORS.white, fontSize: "11px" }}
+                          >
+                            <CheckCircleFill size={10} />
+                            Online
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
-</div>
+                {/* ================= ACTION BAR ================= */}
+                <div className="rounded-4 p-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
+                  <div className="d-flex flex-wrap justify-content-end gap-3">
+                    <button className="btn rounded-pill fw-bold px-4" style={ghostBtn} onClick={() => window.location.reload()}>
+                      Reset settings
+                    </button>
 
+                    <button
+                      className="btn rounded-pill fw-bold px-4 border-0 d-flex align-items-center gap-2"
+                      style={primaryBtn}
+                      onClick={() => alert("Settings saved successfully!")}
+                    >
+                      <SaveFill size={14} />
+                      Save changes
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-
       </div>
-
     </div>
-
-  </div>
-  
-
-);
-
+  );
 }
 
 export default AdminSettings;
-

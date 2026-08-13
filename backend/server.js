@@ -1,4 +1,4 @@
-require("./utils/classStatusUpdater");
+require("dotenv").config();
 
 const contactRoutes = require("./routes/contact");
 const studentProfileRoutes = require("./routes/studentProfile");
@@ -11,15 +11,33 @@ const teacherRoutes = require("./routes/Teacher/teacher");
 const enrollmentRoutes = require("./routes/Enrollment/enrollment");
 const myTimetableRoutes = require("./routes/Student/myTimetable");
 
-const classRoutes = require("./routes/Class/class");
-const courseRoutes = require("./routes/course");
+const courseRoutes = require("./routes/Course/course");
+const teacherRequestRoutes = require("./routes/teacherRequestRoutes");
+const sessionRoutes = require("./routes/sessionRoutes");
+const recordingRoutes = require("./routes/recordingRoutes");
+const recordingUploadRoutes = require("./routes/recordingUploadRoutes");
+const youtubeRoutes = require("./routes/youtube");
+const recordingsRoutes = require("./routes/recordingsRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
+const attendanceReportRoutes = require("./routes/attendanceReportRoutes");
+const attendanceRoutes = require("./routes/attendanceRoutes");
+const attendanceAnalyticsRoutes = require("./routes/attendanceAnalyticsRoutes");
+const adminAttendanceRoutes = require("./routes/adminAttendanceRoutes");
+const dashboardRoutes = require("./routes/DashboardRoutes");
+const studyMaterialRoutes = require("./routes/studyMaterialRoutes");
+const studentMaterialSubmissionRoutes = require("./routes/studentMaterialSubmissionRoutes");
+const materialRequestRoutes = require("./routes/materialRequestRoutes");
+const assessmentRoutes = require("./routes/assessmentRoutes");
+const resultsRoutes = require("./routes/resultsRoutes");
+const marksAnalyticsRoutes = require("./routes/marksAnalyticsRoutes");
+const { startSessionScheduler } = require("./utils/sessionScheduler");
 
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const path = require("path");
 
-
+const adminStudentRoutes = require("./routes/adminStudents");
 
 const app = express();
 
@@ -43,24 +61,56 @@ app.use("/api/payment", paymentRoutes);
 app.use("/api/quizzes", quizRoutes);
 app.use("/api/submissions", submissionRoutes);
 app.use("/api/teachers", teacherRoutes);
-app.use("/api/classes", classRoutes);
 app.use("/api/courses", courseRoutes);
 
 app.use("/api/enrollments", enrollmentRoutes);
 app.use("/api/my-timetable", myTimetableRoutes);
+app.use("/api/teacher-requests", teacherRequestRoutes);
+app.use("/api/sessions", sessionRoutes);
+app.use("/api/sessions", recordingRoutes);
+app.use("/api/recordings", recordingUploadRoutes);
+app.use("/api/recordings", recordingsRoutes);
+app.use("/api/youtube", youtubeRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/attendance-reports", attendanceReportRoutes);
+app.use("/api/attendance", attendanceRoutes);
+app.use("/api/attendance-analytics", attendanceAnalyticsRoutes);
+app.use("/api/admin-attendance", adminAttendanceRoutes);
+app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/study-materials", studyMaterialRoutes);
+app.use("/api/student-submissions", studentMaterialSubmissionRoutes);
+app.use("/api/material-requests", materialRequestRoutes);
+app.use("/api/assessments", assessmentRoutes);
+app.use("/api/results", resultsRoutes);
+app.use("/api/marks-analytics", marksAnalyticsRoutes);
 
 app.use("/api/submissions", submissionRoutes);
+
+
+app.use("/api/admin", adminStudentRoutes);
 
 // Routes
 const authRoutes = require("./routes/auth");
 app.use("/api/auth", authRoutes);
 
-// MongoDB connection
-mongoose.connect(
-  "mongodb+srv://oguru_admin:Oguru%40123%23%23@tuition-cluster.soxuxwi.mongodb.net/tuitionDB"
-)
-.then(() => console.log("MongoDB Connected ✅"))
-.catch((err) => console.log("DB Error:", err));
+
+
+
+
+
+mongoose
+  .connect(process.env.MONGODB_URI)
+  .then(() => {
+    console.log("MongoDB Connected ✅");
+    // Only start once actually connected, rather than relying on Mongoose's
+    // command buffering — these run real queries right away at boot.
+    startSessionScheduler();
+  })
+  .catch((err) => console.log("DB Error:", err));
+
+
+
+
 
 // Test route
 app.get("/", (req, res) => {

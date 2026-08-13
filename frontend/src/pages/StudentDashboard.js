@@ -3,28 +3,49 @@ import { useState, useEffect, useMemo } from "react";
 import API from "../services/api";
 import "../Styles/Calendar.css";
 import StudentSidebar from "../components/StudentSlidebar";
-import StudentProfileDropdown from "../components/StudentProfileDropdown";
+import StudentTopBar from "../components/StudentTopBar";
 
 import React from "react";
 import {
-  Bell,
-  Calendar3,
   Clock,
   CheckCircleFill,
-  PlayCircle,
   ChevronLeft,
   ChevronRight,
   ChevronBarLeft,
   ChevronBarRight,
   ArrowRight,
-  Stars,
-  Mortarboard,
-  Award,
   GraphUp,
   Book,
   People,
-  Star,
+  ExclamationTriangleFill,
+  CreditCard2Front,
 } from "react-bootstrap-icons";
+
+// ---- Brand tokens (Guru Online Institute) ----
+const BRAND = {
+  primary: "#FF9204",       // orange
+  primaryLight: "#FFB648",
+  primarySoft: "rgba(255, 146, 4, 0.1)",
+  navy: "#001845",          // deep navy
+  navySoft: "rgba(0, 24, 69, 0.06)",
+  bg: "#F8FAFC",
+  white: "#FFFFFF",
+  success: "#10b981",
+  danger: "#ef4444",
+  info: "#0ea5e9",
+};
+
+// "14:30" -> "02:30 PM" — matches the AM/PM time style the page already used.
+function formatTime(t) {
+  if (!t) return "";
+  const [h, m] = String(t).split(":").map(Number);
+  if (Number.isNaN(h)) return t;
+  const period = h >= 12 ? "PM" : "AM";
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(hour12).padStart(2, "0")}:${String(m || 0).padStart(2, "0")} ${period}`;
+}
+
+const pad2 = (n) => String(n).padStart(2, "0");
 
 function StudentDashboard() {
   const navigate = useNavigate();
@@ -37,10 +58,34 @@ function StudentDashboard() {
   const [viewDate, setViewDate] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState(today.getDate());
 
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [summary, setSummary] = useState({
+    totalEnrolledCourses: 0,
+    classesToday: 0,
+    liveClasses: 0,
+    upcomingClasses: 0,
+  });
+  const [todaysClasses, setTodaysClasses] = useState([]);
+  const [submissions, setSubmissions] = useState([]);
+  // Payment Summary — the payment system is per course, not per student
+  // (a student can be Active on one subject and Expired/Pending on
+  // another), so this is the real per-course list from
+  // GET /api/payment/course-status/:studentId (paymentAccessService.js),
+  // tallied below for the summary card. There is no single global status
+  // anymore — My Courses is where each course's own status/actions live.
+  const [courseStatuses, setCourseStatuses] = useState([]);
+  // Keyed by "YYYY-MM-DD" -> array of that day's real scheduled classes,
+  // sourced from the same endpoint MyTimetable.js already uses.
+  const [eventsByDay, setEventsByDay] = useState({});
+
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
     setDarkMode(savedTheme === "dark");
     loadProfile();
+    loadDashboard();
+    loadTimetable();
+    loadCourseStatuses();
   }, []);
 
   const loadProfile = async () => {
@@ -53,39 +98,149 @@ function StudentDashboard() {
     }
   };
 
+  const loadDashboard = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const userId = localStorage.getItem("userId");
+      const [dashRes, subsRes] = await Promise.all([
+        API.get(`/dashboard/student/${userId}`),
+        // Opts out of the global payment-expired redirect (see api.js) —
+        // this is only feeding the "Lessons Completed" stat card, not a
+        // protected action, and the Monthly Payment widget below already
+        // shows the real status inline instead of yanking the page away.
+        API.get(`/submissions/student/${userId}`, { skipPaymentRedirect: true }).catch(() => ({ data: [] })),
+      ]);
+      const data = dashRes.data?.data;
+      setSummary({
+        totalEnrolledCourses: data.totalEnrolledCourses,
+        classesToday: data.classesToday,
+        liveClasses: data.liveClasses,
+        upcomingClasses: data.upcomingClasses,
+      });
+      setTodaysClasses(data.todaysTimetable || []);
+      setSubmissions(subsRes.data || []);
+    } catch (err) {
+      console.log(err);
+      setError(err.response?.data?.message || "Unable to load the dashboard right now.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadCourseStatuses = async () => {
+    try {
+      const userId = localStorage.getItem("userId");
+      const res = await API.get(`/payment/course-status/${userId}`, { skipPaymentRedirect: true });
+      setCourseStatuses(res.data?.data || []);
+    } catch (err) {
+      console.log(err);
+    }
+  };
+
+  // Real upcoming schedule, grouped by date — same source MyTimetable.js
+  // reads from (GET /api/my-timetable/:email), just grouped for the
+  // calendar instead of listed flat. Only today-and-forward sessions
+  // exist here (that endpoint's own scope), so past months show no dots.
+  const loadTimetable = async () => {
+    try {
+      const email = localStorage.getItem("email");
+      const res = await API.get(`/my-timetable/${email}`);
+      const grouped = {};
+      (res.data || []).forEach((item) => {
+        if (!grouped[item.date]) grouped[item.date] = [];
+        grouped[item.date].push(item);
+      });
+      setEventsByDay(grouped);
+    } catch (err) {
+      console.log(err);
+    }
+  };
+
   const todayDate = today.toLocaleString("default", {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
 
-  const monthYear = today.toLocaleString("default", {
-    month: "long",
-    year: "numeric",
-  });
-
-  // Stats Data
-  const STATS = [
-    { label: "Enrolled Courses", value: "6", change: "+2 this term", icon: Book, color: "#4f46e5" },
-    { label: "Lessons Completed", value: "128", change: "+12 this week", icon: CheckCircleFill, color: "#0ea5e9" },
-    { label: "Overall Progress", value: "74%", change: "+4% this week", icon: GraphUp, color: "#10b981" },
-    { label: "Classes Today", value: "3", change: "next in 45 min", icon: Clock, color: "#f59e0b" },
-  ];
-
-  // TODAY'S CLASSES DATA
-  const TODAY_CLASSES = [
-    { time: "08:30 AM", subject: "Combined Maths", teacher: "Mr. Perera", status: "done", duration: "1.5h" },
-    { time: "11:00 AM", subject: "Physics", teacher: "Mrs. Fernando", status: "live", duration: "1h" },
-    { time: "03:30 PM", subject: "Chemistry", teacher: "Mr. Silva", status: "upcoming", duration: "1.5h" },
-  ];
-
-  // CALENDAR DATA
-  const EVENTS_BY_DAY = {
-    6: ["Maths"], 7: ["ICT"], 8: ["Maths", "Physics", "Chemistry"],
-    9: ["Physics"], 10: ["ICT"], 13: ["Maths"], 14: ["Chemistry"],
-    15: ["Physics"], 17: ["Maths"], 20: ["ICT"], 22: ["Physics"],
-    24: ["Chemistry"], 27: ["Maths"], 29: ["Physics"],
+  // Same percentage formula StudentResult.js (the Results page) already
+  // uses, so the numbers on this card match what's shown after clicking
+  // through — not a second, diverging calculation.
+  const getPercent = (result) => {
+    const total = result.quiz?.totalMarks;
+    if (total && total > 0) {
+      return Math.round((result.score / total) * 100);
+    }
+    if (result.answers && result.answers.length > 0) {
+      const correct = result.answers.filter((a) => a.selectedAnswer === a.correctAnswer).length;
+      return Math.round((correct / result.answers.length) * 100);
+    }
+    return 0;
   };
+
+  const resultStats = useMemo(() => {
+    const total = submissions.length;
+    const percents = submissions.map(getPercent);
+    const average = total > 0 ? Math.round(percents.reduce((a, b) => a + b, 0) / total) : 0;
+    const best = total > 0 ? Math.max(...percents) : 0;
+    return { total, average, best };
+  }, [submissions]);
+
+  // Payment Summary — a plain tally of the already-computed per-course
+  // statuses above, not a second status calculation. "Rejected" isn't
+  // part of this summary's own 4 numbers (Total/Active/Pending/Expired)
+  // but is still visible per-course on My Courses.
+  const paymentSummary = useMemo(() => {
+    const active = courseStatuses.filter((c) => c.status === "Active").length;
+    const pending = courseStatuses.filter((c) => c.status === "Pending Verification").length;
+    const expired = courseStatuses.filter((c) => c.status === "Expired").length;
+    return { total: courseStatuses.length, active, pending, expired };
+  }, [courseStatuses]);
+
+  // Stats Data — brand-driven icon colors. No lesson/study-material model
+  // exists anywhere in this codebase (same gap noted on the backend
+  // dashboard endpoint), so "Lessons Completed" uses the real count of
+  // completed quizzes — the closest genuine equivalent, and the same
+  // number the Results page itself leads with. "Overall Progress" is the
+  // average quiz score, likewise mirroring the Results page's own stat.
+  const STATS = [
+    {
+      label: "Enrolled Courses",
+      value: String(summary.totalEnrolledCourses),
+      change: "Active enrollments",
+      icon: Book,
+      color: BRAND.primary,
+      rgb: "255, 146, 4",
+      path: "/mycourses",
+    },
+    {
+      label: "Lessons Completed",
+      value: String(resultStats.total),
+      change: "Quizzes completed",
+      icon: CheckCircleFill,
+      color: BRAND.navy,
+      rgb: "0, 24, 69",
+      path: "/results",
+    },
+    {
+      label: "Overall Progress",
+      value: `${resultStats.average}%`,
+      change: `Best: ${resultStats.best}%`,
+      icon: GraphUp,
+      color: BRAND.success,
+      rgb: "16, 185, 129",
+      path: "/results",
+    },
+    {
+      label: "Classes Today",
+      value: String(summary.classesToday),
+      change: `${summary.liveClasses} live now`,
+      icon: Clock,
+      color: BRAND.info,
+      rgb: "14, 165, 233",
+      path: "/my-timetable",
+    },
+  ];
 
   const WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
@@ -120,219 +275,60 @@ function StudentDashboard() {
   const isToday = (day, current) =>
     current && day === today.getDate() && month === today.getMonth() && year === today.getFullYear();
 
+  const dateStrFor = (day) => `${year}-${pad2(month + 1)}-${pad2(day)}`;
+  const selectedEvents = eventsByDay[dateStrFor(selectedDay)] || [];
+
   return (
-    <div className="d-flex" style={{ minHeight: "100vh", overflow: "hidden", background: "#f0f2f5" }}>
+    <div className="d-flex" style={{ minHeight: "100vh", overflow: "hidden", background: BRAND.bg }}>
       <StudentSidebar />
 
       <div
         className="flex-grow-1"
         style={{
-          background: darkMode 
-            ? "linear-gradient(145deg, #0f0f1a 0%, #1a1a2e 100%)" 
-            : "linear-gradient(145deg, #f0f2f5 0%, #e8ecf1 100%)",
+          background: darkMode
+            ? "linear-gradient(145deg, #00081a 0%, #001845 100%)"
+            : `linear-gradient(145deg, ${BRAND.bg} 0%, #eef2f7 100%)`,
           minHeight: "100vh",
           overflowY: "auto",
           height: "100vh",
-          padding: "0 32px 32px 32px",
         }}
       >
-        {/* Top Bar */}
-        <div
-          className="d-flex justify-content-between align-items-center"
-          style={{
-            padding: "24px 0",
-            borderBottom: darkMode ? "1px solid rgba(255,255,255,0.05)" : "1px solid rgba(0,0,0,0.05)",
-          }}
-        >
-          <div>
-            <h1
-              style={{
-                fontSize: "28px",
-                fontWeight: "700",
-                letterSpacing: "-0.5px",
-                background: darkMode 
-                  ? "linear-gradient(135deg, #f0f2f5 0%, #a0aec0 100%)"
-                  : "linear-gradient(135deg, #1a1a2e 0%, #4a5568 100%)",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                margin: 0,
-              }}
-            >
-              Dashboard
-            </h1>
-            <p style={{ color: darkMode ? "#718096" : "#a0aec0", fontSize: "14px", margin: 0 }}>
-              Welcome back to your learning dashboard
-            </p>
-          </div>
-
-          <div className="d-flex align-items-center gap-4">
-            <div
-              className="position-relative"
-              style={{
-                width: "40px",
-                height: "40px",
-                borderRadius: "50%",
-                background: darkMode ? "rgba(255,255,255,0.05)" : "#ffffff",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: "pointer",
-                boxShadow: "0 2px 10px rgba(0,0,0,0.05)",
-              }}
-            >
-              <Bell size={18} color={darkMode ? "#a0aec0" : "#4a5568"} />
-              <span
-                style={{
-                  position: "absolute",
-                  top: "8px",
-                  right: "8px",
-                  width: "8px",
-                  height: "8px",
-                  borderRadius: "50%",
-                  background: "#ef4444",
-                  border: darkMode ? "2px solid #1a1a2e" : "2px solid #f0f2f5",
-                }}
-              />
-            </div>
-
-            <StudentProfileDropdown
-              fullName={student.fullName || "Student"}
-              profileImage={student.profileImage}
-            />
-          </div>
+        <div className="px-5">
+          <StudentTopBar
+            darkMode={darkMode}
+            student={student}
+            title="Dashboard"
+            subtitle={`Here's your learning summary for ${todayDate}`}
+          />
         </div>
 
-        {/* Welcome Banner - Premium Glass Effect */}
-        <div
-          className="rounded-4 p-5 mt-4 mb-4"
-          style={{
-            background: darkMode 
-              ? "linear-gradient(135deg, rgba(79, 70, 229, 0.15) 0%, rgba(14, 165, 233, 0.10) 100%)"
-              : "linear-gradient(135deg, rgba(79, 70, 229, 0.08) 0%, rgba(14, 165, 233, 0.05) 100%)",
-            backdropFilter: "blur(20px)",
-            WebkitBackdropFilter: "blur(20px)",
-            border: `1px solid ${darkMode ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.5)"}`,
-            position: "relative",
-            overflow: "hidden",
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: "-50%",
-              right: "-10%",
-              width: "400px",
-              height: "400px",
-              borderRadius: "50%",
-              background: "radial-gradient(circle, rgba(79, 70, 229, 0.1) 0%, transparent 70%)",
-            }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              bottom: "-30%",
-              left: "20%",
-              width: "300px",
-              height: "300px",
-              borderRadius: "50%",
-              background: "radial-gradient(circle, rgba(14, 165, 233, 0.08) 0%, transparent 70%)",
-            }}
-          />
-
-          <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center position-relative">
-            <div>
-              <div className="d-flex align-items-center gap-2 mb-2">
-                <Stars size={20} color="#4f46e5" />
-                <span style={{ 
-                  fontSize: "12px", 
-                  fontWeight: "600",
-                  color: "#4f46e5",
-                  background: "rgba(79, 70, 229, 0.1)",
-                  padding: "4px 12px",
-                  borderRadius: "20px",
-                }}>
-                  Premium Learner
-                </span>
-              </div>
-              <h2
-                style={{
-                  fontSize: "32px",
-                  fontWeight: "700",
-                  letterSpacing: "-0.5px",
-                  color: darkMode ? "#f0f2f5" : "#1a1a2e",
-                  margin: 0,
-                }}
-              >
-                Welcome Back, {student.fullName || "Student"}! 👋
-              </h2>
-              <p style={{ 
-                color: darkMode ? "#a0aec0" : "#4a5568", 
-                fontSize: "16px",
-                marginTop: "8px",
-              }}>
-                Stay focused and keep learning.
-              </p>
-              <div className="d-flex align-items-center gap-3 mt-3 flex-wrap">
-                <div className="d-flex align-items-center gap-2">
-                  <Calendar3 size={16} color="#4f46e5" />
-                  <span style={{ color: darkMode ? "#a0aec0" : "#4a5568", fontSize: "14px" }}>
-                    You have {TODAY_CLASSES.length} classes today
-                  </span>
-                </div>
-                <button
-                  onClick={() => navigate("/my-timetable")}
-                  style={{
-                    padding: "8px 24px",
-                    borderRadius: "30px",
-                    border: "none",
-                    background: "linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)",
-                    color: "#ffffff",
-                    fontWeight: "600",
-                    fontSize: "14px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    cursor: "pointer",
-                    transition: "all 0.3s ease",
-                    boxShadow: "0 4px 20px rgba(79, 70, 229, 0.3)",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.transform = "translateY(-2px)";
-                    e.currentTarget.style.boxShadow = "0 8px 30px rgba(79, 70, 229, 0.4)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.transform = "translateY(0)";
-                    e.currentTarget.style.boxShadow = "0 4px 20px rgba(79, 70, 229, 0.3)";
-                  }}
-                >
-                  View Timetable
-                  <ArrowRight size={16} />
-                </button>
-              </div>
-            </div>
-            <div className="d-none d-md-block" style={{ fontSize: "72px", opacity: 0.1 }}>
-              <Mortarboard size={72} />
-            </div>
+        <div className="px-5 pt-4 pb-4">
+        {error && (
+          <div className="alert alert-danger d-flex align-items-center gap-2 mb-4" role="alert">
+            <ExclamationTriangleFill size={16} />
+            {error}
           </div>
-        </div>
+        )}
 
         {/* Stats Cards - Premium Grid */}
         <div className="row g-3 mb-4">
           {STATS.map((stat, index) => (
             <div className="col-lg-3 col-md-6" key={index}>
               <div
+                role="button"
+                onClick={() => navigate(stat.path)}
                 className="rounded-4 p-4"
                 style={{
-                  background: darkMode ? "rgba(255,255,255,0.03)" : "#ffffff",
+                  background: darkMode ? "rgba(255,255,255,0.03)" : BRAND.white,
                   backdropFilter: "blur(20px)",
                   WebkitBackdropFilter: "blur(20px)",
-                  border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)"}`,
+                  border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,24,69,0.06)"}`,
                   transition: "all 0.3s ease",
                   cursor: "pointer",
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.transform = "translateY(-4px)";
-                  e.currentTarget.style.boxShadow = "0 12px 40px rgba(0,0,0,0.08)";
+                  e.currentTarget.style.boxShadow = "0 12px 40px rgba(0,24,69,0.10)";
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.transform = "translateY(0)";
@@ -345,7 +341,7 @@ function StudentDashboard() {
                       width: "48px",
                       height: "48px",
                       borderRadius: "14px",
-                      background: `rgba(${index === 0 ? '79, 70, 229' : index === 1 ? '14, 165, 233' : index === 2 ? '16, 185, 129' : '245, 158, 11'}, 0.1)`,
+                      background: `rgba(${stat.rgb}, 0.1)`,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -354,9 +350,9 @@ function StudentDashboard() {
                     <stat.icon size={20} color={stat.color} />
                   </div>
                   <div>
-                    <p style={{ 
-                      color: darkMode ? "#a0aec0" : "#718096", 
-                      fontSize: "12px", 
+                    <p style={{
+                      color: darkMode ? "#a0aec0" : "#718096",
+                      fontSize: "12px",
                       fontWeight: "500",
                       margin: 0,
                       textTransform: "uppercase",
@@ -364,18 +360,18 @@ function StudentDashboard() {
                     }}>
                       {stat.label}
                     </p>
-                    <h3 style={{ 
-                      fontSize: "24px", 
+                    <h3 style={{
+                      fontSize: "24px",
                       fontWeight: "700",
-                      color: darkMode ? "#f0f2f5" : "#1a1a2e",
+                      color: darkMode ? BRAND.white : BRAND.navy,
                       margin: 0,
                       letterSpacing: "-0.5px",
                     }}>
                       {stat.value}
                     </h3>
-                    <p style={{ 
-                      color: "#10b981", 
-                      fontSize: "11px", 
+                    <p style={{
+                      color: BRAND.success,
+                      fontSize: "11px",
                       fontWeight: "500",
                       margin: 0,
                     }}>
@@ -388,6 +384,122 @@ function StudentDashboard() {
           ))}
         </div>
 
+        {/* Payment Summary — the payment system is per course, so this is a
+        tally across all enrolled classes, not one combined status. Each
+        course's own badge/actions live on My Courses. */}
+        <div
+          className="rounded-4 p-4 mb-4"
+          style={{
+            background: darkMode ? "rgba(255,255,255,0.03)" : BRAND.white,
+            backdropFilter: "blur(20px)",
+            WebkitBackdropFilter: "blur(20px)",
+            border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,24,69,0.06)"}`,
+          }}
+        >
+          <div className="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-3">
+            <div className="d-flex align-items-center gap-3">
+              <div
+                style={{
+                  width: "48px",
+                  height: "48px",
+                  borderRadius: "14px",
+                  background: "rgba(255, 146, 4, 0.1)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <CreditCard2Front size={20} color={BRAND.primary} />
+              </div>
+              <div>
+                <div style={{ fontSize: "14px", fontWeight: "700", color: darkMode ? BRAND.white : BRAND.navy }}>
+                  Payment Summary
+                </div>
+                <div style={{ fontSize: "12px", color: darkMode ? "#a0aec0" : "#718096" }}>
+                  Your payment status across all enrolled classes
+                </div>
+              </div>
+            </div>
+
+            <span
+              role="button"
+              onClick={() => navigate("/mycourses")}
+              className="d-flex align-items-center gap-1"
+              style={{ fontSize: "12px", color: BRAND.primary, fontWeight: "600", cursor: "pointer" }}
+            >
+              View My Courses
+              <ArrowRight size={13} />
+            </span>
+          </div>
+
+          <div className="row g-3">
+            {[
+              { label: "Total Classes", value: paymentSummary.total, color: darkMode ? BRAND.white : BRAND.navy },
+              { label: "Active", value: paymentSummary.active, color: "#10b981" },
+              { label: "Pending", value: paymentSummary.pending, color: "#f59e0b" },
+              { label: "Expired", value: paymentSummary.expired, color: "#ef4444" },
+            ].map((tile) => (
+              <div className="col-6 col-md-3" key={tile.label}>
+                <div
+                  className="rounded-3 text-center py-3"
+                  style={{ background: darkMode ? "rgba(255,255,255,0.03)" : BRAND.navySoft }}
+                >
+                  <div style={{ fontSize: "22px", fontWeight: "800", color: tile.color }}>{tile.value}</div>
+                  <div style={{ fontSize: "11px", color: darkMode ? "#a0aec0" : "#718096" }}>{tile.label}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* My Teachers quick link */}
+        <div
+          className="rounded-4 p-4 mb-4 d-flex align-items-center justify-content-between"
+          style={{
+            background: darkMode ? "rgba(255,255,255,0.03)" : BRAND.white,
+            backdropFilter: "blur(20px)",
+            WebkitBackdropFilter: "blur(20px)",
+            border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,24,69,0.06)"}`,
+            cursor: "pointer",
+            transition: "all 0.2s ease",
+          }}
+          onClick={() => navigate("/student-teachers")}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = "translateY(-2px)";
+            e.currentTarget.style.boxShadow = "0 12px 40px rgba(0,24,69,0.10)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = "translateY(0)";
+            e.currentTarget.style.boxShadow = "none";
+          }}
+        >
+          <div className="d-flex align-items-center gap-3">
+            <div
+              style={{
+                width: "48px",
+                height: "48px",
+                borderRadius: "14px",
+                background: "rgba(255, 146, 4, 0.1)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <People size={20} color={BRAND.primary} />
+            </div>
+            <div>
+              <div style={{ fontSize: "14px", fontWeight: "700", color: darkMode ? BRAND.white : BRAND.navy }}>
+                My Teachers
+              </div>
+              <div style={{ fontSize: "12px", color: darkMode ? "#a0aec0" : "#718096" }}>
+                View the teachers you're enrolled with
+              </div>
+            </div>
+          </div>
+          <ArrowRight size={16} color={BRAND.primary} />
+        </div>
+
         {/* Two Column Layout - Premium Cards */}
         <div className="row g-4">
           {/* Left: Today's Classes */}
@@ -395,40 +507,51 @@ function StudentDashboard() {
             <div
               className="rounded-4 p-4 h-100"
               style={{
-                background: darkMode ? "rgba(255,255,255,0.03)" : "#ffffff",
+                background: darkMode ? "rgba(255,255,255,0.03)" : BRAND.white,
                 backdropFilter: "blur(20px)",
                 WebkitBackdropFilter: "blur(20px)",
-                border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)"}`,
+                border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,24,69,0.06)"}`,
               }}
             >
               <div className="d-flex justify-content-between align-items-center mb-4">
-                <h5 style={{ 
-                  fontSize: "16px", 
+                <h5 style={{
+                  fontSize: "16px",
                   fontWeight: "700",
-                  color: darkMode ? "#f0f2f5" : "#1a1a2e",
+                  color: darkMode ? BRAND.white : BRAND.navy,
                   margin: 0,
                 }}>
                   Today's Classes
                 </h5>
-                <span style={{ 
-                  fontSize: "12px", 
-                  color: "#4f46e5",
-                  fontWeight: "500",
-                  cursor: "pointer",
-                }}>
+                <span
+                  role="button"
+                  onClick={() => navigate("/my-timetable")}
+                  style={{
+                    fontSize: "12px",
+                    color: BRAND.primary,
+                    fontWeight: "600",
+                    cursor: "pointer",
+                  }}>
                   View All
                 </span>
               </div>
 
-              {TODAY_CLASSES.map((cls, index) => (
+              {loading ? (
+                <div style={{ fontSize: "13px", color: darkMode ? "#a0aec0" : "#718096" }}>Loading...</div>
+              ) : todaysClasses.length === 0 ? (
+                <div style={{ fontSize: "13px", color: darkMode ? "#a0aec0" : "#718096" }} className="text-center py-3">
+                  No classes scheduled for today.
+                </div>
+              ) : (
+                todaysClasses.map((cls, index) => (
                 <div
-                  key={index}
+                  key={cls.sessionId || index}
+                  onClick={() => navigate("/my-timetable")}
                   style={{
                     padding: "14px 16px",
                     borderRadius: "12px",
                     marginBottom: "12px",
-                    background: darkMode ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)",
-                    border: `1px solid ${darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)"}`,
+                    background: darkMode ? "rgba(255,255,255,0.03)" : BRAND.navySoft,
+                    border: `1px solid ${darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,24,69,0.05)"}`,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
@@ -436,49 +559,49 @@ function StudentDashboard() {
                     cursor: "pointer",
                   }}
                   onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = "#4f46e5";
+                    e.currentTarget.style.borderColor = BRAND.primary;
                     e.currentTarget.style.transform = "translateX(4px)";
                   }}
                   onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)";
+                    e.currentTarget.style.borderColor = darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,24,69,0.05)";
                     e.currentTarget.style.transform = "translateX(0)";
                   }}
                 >
                   <div className="d-flex align-items-center gap-3">
-                    <div style={{ minWidth: "65px" }}>
-                      <span style={{ 
-                        fontSize: "11px", 
+                    <div style={{ minWidth: "88px" }}>
+                      <span style={{
+                        fontSize: "11px",
                         fontWeight: "600",
                         color: darkMode ? "#a0aec0" : "#718096",
                       }}>
-                        {cls.time}
+                        {formatTime(cls.startTime)} - {formatTime(cls.endTime)}
                       </span>
                     </div>
                     <div>
-                      <div style={{ 
-                        fontWeight: "600", 
+                      <div style={{
+                        fontWeight: "600",
                         fontSize: "14px",
-                        color: darkMode ? "#f0f2f5" : "#1a1a2e",
+                        color: darkMode ? BRAND.white : BRAND.navy,
                       }}>
                         {cls.subject}
                       </div>
-                      <div style={{ 
-                        fontSize: "12px", 
+                      <div style={{
+                        fontSize: "12px",
                         color: darkMode ? "#718096" : "#a0aec0",
                       }}>
-                        {cls.teacher} • {cls.duration}
+                        {cls.teacher} • Grade {cls.grade}{cls.classType ? ` (${cls.classType})` : ""}
                       </div>
                     </div>
                   </div>
-                  {cls.status === "done" && (
-                    <span style={{ color: "#10b981", fontSize: "12px", fontWeight: "600" }}>
+                  {cls.status === "Completed" && (
+                    <span style={{ color: BRAND.success, fontSize: "12px", fontWeight: "600" }}>
                       ✓ Completed
                     </span>
                   )}
-                  {cls.status === "live" && (
-                    <span style={{ 
-                      color: "#ef4444", 
-                      fontSize: "12px", 
+                  {cls.status === "Live" && (
+                    <span style={{
+                      color: BRAND.danger,
+                      fontSize: "12px",
                       fontWeight: "600",
                       display: "flex",
                       alignItems: "center",
@@ -488,19 +611,25 @@ function StudentDashboard() {
                         width: "6px",
                         height: "6px",
                         borderRadius: "50%",
-                        background: "#ef4444",
+                        background: BRAND.danger,
                         animation: "pulse 1.5s ease-in-out infinite",
                       }} />
                       Live
                     </span>
                   )}
-                  {cls.status === "upcoming" && (
-                    <span style={{ color: "#f59e0b", fontSize: "12px", fontWeight: "600" }}>
+                  {cls.status === "Upcoming" && (
+                    <span style={{ color: BRAND.primary, fontSize: "12px", fontWeight: "600" }}>
                       Upcoming
                     </span>
                   )}
+                  {cls.status === "Cancelled" && (
+                    <span style={{ color: darkMode ? "#a0aec0" : "#718096", fontSize: "12px", fontWeight: "600" }}>
+                      Cancelled
+                    </span>
+                  )}
                 </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
@@ -509,25 +638,25 @@ function StudentDashboard() {
             <div
               className="rounded-4 p-4"
               style={{
-                background: darkMode ? "rgba(255,255,255,0.03)" : "#ffffff",
+                background: darkMode ? "rgba(255,255,255,0.03)" : BRAND.white,
                 backdropFilter: "blur(20px)",
                 WebkitBackdropFilter: "blur(20px)",
-                border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)"}`,
+                border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,24,69,0.06)"}`,
               }}
             >
               <div className="d-flex justify-content-between align-items-center mb-3">
-                <h5 style={{ 
-                  fontSize: "16px", 
+                <h5 style={{
+                  fontSize: "16px",
                   fontWeight: "700",
-                  color: darkMode ? "#f0f2f5" : "#1a1a2e",
+                  color: darkMode ? BRAND.white : BRAND.navy,
                   margin: 0,
                 }}>
                   {monthLabel}
                 </h5>
-                <span style={{ 
-                  fontSize: "12px", 
+                <span style={{
+                  fontSize: "12px",
                   color: darkMode ? "#718096" : "#a0aec0",
-                  background: darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                  background: darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,24,69,0.04)",
                   padding: "4px 14px",
                   borderRadius: "20px",
                 }}>
@@ -539,7 +668,7 @@ function StudentDashboard() {
               <div
                 className="d-flex justify-content-between align-items-center rounded-3 px-3 py-2 mb-3"
                 style={{
-                  background: darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.03)",
+                  background: darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,24,69,0.03)",
                 }}
               >
                 <div className="d-flex gap-1">
@@ -554,7 +683,7 @@ function StudentDashboard() {
                       cursor: "pointer",
                       transition: "all 0.2s",
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.05)"}
+                    onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,24,69,0.05)"}
                     onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
                   >
                     <ChevronBarLeft size={14} />
@@ -570,13 +699,13 @@ function StudentDashboard() {
                       cursor: "pointer",
                       transition: "all 0.2s",
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.05)"}
+                    onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,24,69,0.05)"}
                     onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
                   >
                     <ChevronLeft size={14} />
                   </button>
                 </div>
-                <span style={{ fontSize: "14px", fontWeight: "600", color: darkMode ? "#f0f2f5" : "#1a1a2e" }}>
+                <span style={{ fontSize: "14px", fontWeight: "600", color: darkMode ? BRAND.white : BRAND.navy }}>
                   {monthLabel}
                 </span>
                 <div className="d-flex gap-1">
@@ -591,7 +720,7 @@ function StudentDashboard() {
                       cursor: "pointer",
                       transition: "all 0.2s",
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.05)"}
+                    onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,24,69,0.05)"}
                     onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
                   >
                     <ChevronRight size={14} />
@@ -607,7 +736,7 @@ function StudentDashboard() {
                       cursor: "pointer",
                       transition: "all 0.2s",
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.05)"}
+                    onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.1)" : "rgba(0,24,69,0.05)"}
                     onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
                   >
                     <ChevronBarRight size={14} />
@@ -644,10 +773,10 @@ function StudentDashboard() {
               >
                 {grid.map((cell, idx) => {
                   const isWeekend = idx % 7 >= 5;
-                  const events = cell.current ? EVENTS_BY_DAY[cell.day] : null;
+                  const events = cell.current ? eventsByDay[dateStrFor(cell.day)] : null;
                   const selected = cell.current && cell.day === selectedDay;
                   const todayCell = isToday(cell.day, cell.current);
-                  
+
                   return (
                     <button
                       key={idx}
@@ -660,35 +789,34 @@ function StudentDashboard() {
                         alignItems: "center",
                         justifyContent: "center",
                         borderRadius: "10px",
-                        border: "none",
                         background: !cell.current
                           ? "transparent"
                           : todayCell
-                          ? "linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)"
+                          ? `linear-gradient(135deg, ${BRAND.primary} 0%, ${BRAND.primaryLight} 100%)`
                           : selected
-                          ? darkMode ? "rgba(255,255,255,0.1)" : "rgba(79, 70, 229, 0.1)"
+                          ? darkMode ? "rgba(255,255,255,0.1)" : BRAND.primarySoft
                           : "transparent",
                         color: !cell.current
-                          ? darkMode ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.15)"
+                          ? darkMode ? "rgba(255,255,255,0.2)" : "rgba(0,24,69,0.15)"
                           : todayCell
-                          ? "#ffffff"
+                          ? BRAND.white
                           : selected
-                          ? darkMode ? "#f0f2f5" : "#4f46e5"
+                          ? darkMode ? BRAND.white : BRAND.primary
                           : isWeekend
                           ? darkMode ? "#f87171" : "#ef4444"
-                          : darkMode ? "#a0aec0" : "#1a1a2e",
+                          : darkMode ? "#a0aec0" : BRAND.navy,
                         fontWeight: todayCell || selected ? "700" : "400",
                         fontSize: "13px",
                         transition: "all 0.2s ease",
                         cursor: cell.current ? "pointer" : "default",
-                        border: selected && !todayCell 
-                          ? `2px solid ${darkMode ? "rgba(255,255,255,0.2)" : "#4f46e5"}`
+                        border: selected && !todayCell
+                          ? `2px solid ${darkMode ? "rgba(255,255,255,0.2)" : BRAND.primary}`
                           : "none",
-                        boxShadow: todayCell ? "0 4px 20px rgba(79, 70, 229, 0.3)" : "none",
+                        boxShadow: todayCell ? "0 4px 20px rgba(255,146,4,0.35)" : "none",
                       }}
                       onMouseEnter={(e) => {
                         if (cell.current && !todayCell && !selected) {
-                          e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.03)";
+                          e.currentTarget.style.background = darkMode ? "rgba(255,255,255,0.05)" : "rgba(0,24,69,0.03)";
                         }
                       }}
                       onMouseLeave={(e) => {
@@ -707,7 +835,7 @@ function StudentDashboard() {
                                 width: "4px",
                                 height: "4px",
                                 borderRadius: "50%",
-                                background: todayCell ? "#ffffff" : "#4f46e5",
+                                background: todayCell ? BRAND.white : BRAND.primary,
                                 opacity: todayCell ? 0.8 : 0.6,
                               }}
                             />
@@ -723,48 +851,52 @@ function StudentDashboard() {
               <div
                 className="mt-3 rounded-3 p-3"
                 style={{
-                  border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)"}`,
-                  background: darkMode ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.01)",
+                  border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(0,24,69,0.06)"}`,
+                  background: darkMode ? "rgba(255,255,255,0.02)" : "rgba(0,24,69,0.015)",
                 }}
               >
-                <div style={{ 
-                  fontSize: "11px", 
-                  fontWeight: "500", 
+                <div style={{
+                  fontSize: "11px",
+                  fontWeight: "500",
                   color: darkMode ? "#718096" : "#a0aec0",
                   marginBottom: "6px",
                 }}>
                   Schedule for {monthLabel.split(" ")[0]} {selectedDay}
                 </div>
-                {EVENTS_BY_DAY[selectedDay] ? (
+                {selectedEvents.length > 0 ? (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                    {EVENTS_BY_DAY[selectedDay].map((subj) => (
+                    {selectedEvents.map((ev, i) => (
                       <span
-                        key={subj}
+                        key={ev.sessionId || i}
+                        role="button"
+                        onClick={() => navigate("/my-timetable")}
                         style={{
                           padding: "4px 14px",
                           borderRadius: "20px",
-                          background: darkMode ? "rgba(255,255,255,0.05)" : "rgba(79, 70, 229, 0.08)",
-                          color: darkMode ? "#a0aec0" : "#4f46e5",
-                          border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(79, 70, 229, 0.15)"}`,
+                          background: darkMode ? "rgba(255,255,255,0.05)" : BRAND.primarySoft,
+                          color: darkMode ? "#a0aec0" : BRAND.primary,
+                          border: `1px solid ${darkMode ? "rgba(255,255,255,0.06)" : "rgba(255,146,4,0.2)"}`,
                           fontSize: "12px",
                           fontWeight: "500",
+                          cursor: "pointer",
                         }}
                       >
-                        {subj}
+                        {ev.subject} • {formatTime(ev.startTime)}
                       </span>
                     ))}
                   </div>
                 ) : (
-                  <div style={{ 
-                    fontSize: "12px", 
+                  <div style={{
+                    fontSize: "12px",
                     color: darkMode ? "#718096" : "#a0aec0",
                   }}>
-                    No classes scheduled
+                    No classes scheduled.
                   </div>
                 )}
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
 

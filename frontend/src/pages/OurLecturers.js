@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate, NavLink } from "react-router-dom";
 import logo from "../assets/image-removebg-preview.png";
 import lecturer from "../assets/lecturer.png";
+import Footer from "../components/Footer";
 
 import {
   FaUserGraduate,
@@ -72,7 +73,7 @@ function OurLecturers() {
 
     <div
       style={{
-        background: "#f7f7f7",
+        background: "#ffffff",
         minHeight: "100vh"
       }}
     >
@@ -116,12 +117,7 @@ function OurLecturers() {
   Our Lecturers
 </button>
 
-      <button
-  className="btn btn-link text-dark text-decoration-none"
-  onClick={() => navigate("/timetable")}
->
-  Timetable
-</button>
+
 
     </div>
 
@@ -166,7 +162,7 @@ function OurLecturers() {
         <h1
           className="fw-bold"
           style={{
-            color: "#00145f",
+            color: "#000000",
             fontSize: "70px"
           }}
         >
@@ -185,7 +181,7 @@ function OurLecturers() {
         <h2
           className="fw-normal mt-4"
           style={{
-            color: "#555"
+            color: "#000000"
           }}
         >
           Meet our experienced and dedicated lecturers
@@ -510,80 +506,9 @@ function OurLecturers() {
 
       </div>
 
-      {/* Footer */}
 
      {/* Footer */}
-
-<div
-  className="py-4"
-  style={{
-    background: "#001a70",
-  }}
->
-
-  <div className="container">
-
-    <div className="row align-items-center text-center text-white">
-
-      <div className="col-lg-3 mb-3 mb-lg-0">
-
-        <img
-          src={logo}
-          alt="logo"
-          style={{ height: "80px" }}
-        />
-
-      </div>
-
-      <div className="col-lg-3 mb-3 mb-lg-0">
-
-        <FaPhoneAlt size={30} className="me-3" />
-
-        <span className="fs-3">
-          0112 820 095
-        </span>
-
-      </div>
-
-      <div className="col-lg-3 mb-3 mb-lg-0">
-
-        <FaEnvelope size={30} className="me-3" />
-
-        <span className="fs-4">
-          rotary.rihe@gmail.com
-        </span>
-
-      </div>
-
-      <div className="col-lg-3">
-
-        <button className="btn btn-primary rounded-circle me-2">
-          <FaFacebookF />
-        </button>
-
-        <button className="btn btn-danger rounded-circle me-2">
-          <FaInstagram />
-        </button>
-
-        <button className="btn btn-success rounded-circle me-2">
-          <FaWhatsapp />
-        </button>
-
-        <button className="btn btn-danger rounded-circle me-2">
-          <FaYoutube />
-        </button>
-
-        <button className="btn btn-primary rounded-circle">
-          <FaGlobe />
-        </button>
-
-      </div>
-
-    </div>
-
-  </div>
-
-</div>
+<Footer />
 
     </div>
     </div>
@@ -593,4 +518,3 @@ function OurLecturers() {
 }
 
 export default OurLecturers;
-

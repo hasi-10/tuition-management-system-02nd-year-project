@@ -6,11 +6,13 @@ import {
   Clock,
   Book,
 } from "react-bootstrap-icons";
+import { getALBatchLabels } from "../../utils/classLevels";
 
 function TeacherStartClass() {
   const navigate = useNavigate();
 
   const [joined, setJoined] = useState(false);
+  const mockBatch = getALBatchLabels()[1];
 
   return (
     <div
@@ -60,7 +62,7 @@ function TeacherStartClass() {
 
               <div className="mb-3">
                 <Book className="me-2" />
-                <strong>Grade :</strong> Grade 12
+                <strong>Grade :</strong> {mockBatch}
               </div>
 
               <div className="mb-3">
@@ -132,7 +134,7 @@ function TeacherStartClass() {
 
             <p>
               <strong>Meeting Topic:</strong>
-              Combined Mathematics - Grade 12
+              Combined Mathematics - {mockBatch}
             </p>
 
             <p>

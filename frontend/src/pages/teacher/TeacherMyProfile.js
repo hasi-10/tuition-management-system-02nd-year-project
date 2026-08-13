@@ -1,39 +1,52 @@
 import React, { useState, useEffect } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
 import axios from "axios";
-
 import {
-  Bell,
-  ChevronDown,
-  HouseDoorFill,
-  CreditCard,
-  FileText,
-  Folder,
-  Gear,
-  BoxArrowRight,
-  PatchQuestion,
-  Book,
-  People,
-  GraphUp,
-  PersonCircle,
+  PersonBadge,
+  MortarboardFill,
+  CalendarWeek,
+  Pencil,
+  Trash,
+  Plus,
+  XLg,
+  ExclamationTriangle,
+  Envelope,
+  Telephone,
+  Clock,
+  CameraFill,
+  Google,
 } from "react-bootstrap-icons";
 
-import logo from "../../assets/image-removebg-preview.png";
-import profile from "../../assets/profile.png";
+import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
+import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
+import GradeFilterSelect from "../../components/GradeFilterSelect";
+import { formatGradeLabel } from "../../utils/classLevels";
+
+// Brand palette — only these four colors are used anywhere in this file.
+// Orange is reserved for the active tab, "Save changes" and "Add new
+// class". Navy is the second accent (avatar, grade chips, edit buttons).
+// No blue (#4a90e2), no bootstrap red/green, no black.
+const COLORS = {
+  primary: "#FF9204",
+  navy: "#001845",
+  bg: "#F8FAFC",
+  white: "#FFFFFF",
+};
+
+const SUBJECTS = [
+  "Mathematics", "Science", "English", "History", "ICT", "Sinhala", "Tamil",
+  "Commerce", "Geography", "Buddhism", "Japanese", "Home Science", "Biology",
+  "Chemistry", "Physics",
+];
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 function TeacherMyProfile() {
-  const navigate = useNavigate();
-
-  // FIXED: Should use environment variable or actual ID from auth
- const teacherEmail = localStorage.getItem("email");
- const [teacherId, setTeacherId] = useState("");
-
-  // ===========================
-  // STATES
-  // ===========================
+  const teacherEmail = localStorage.getItem("email");
+  const [teacherId, setTeacherId] = useState("");
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null); // ADDED: Error state
+  const [error, setError] = useState(null);
+  const [activeTab, setActiveTab] = useState("profile"); // profile | grades | schedule
 
   const [teacherData, setTeacherData] = useState({
     fullName: "",
@@ -41,74 +54,80 @@ function TeacherMyProfile() {
     phone: "",
     subject: "",
     bio: "",
+    profileImage: "",
+    googleConnected: false,
+    googleEmail: "",
   });
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const [grades, setGrades] = useState([]);
-  const [newGrade, setNewGrade] = useState("");
-  const [showAddGrade, setShowAddGrade] = useState(false);
+  const [alBatches, setAlBatches] = useState([]);
   const [schedule, setSchedule] = useState([]);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(null);
 
-  // ===========================
-  // LOAD TEACHER
-  // ===========================
-
   useEffect(() => {
     loadTeacher();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const googleConnected = params.get("googleConnected");
+
+    if (googleConnected === "true") {
+      alert("Google account connected successfully!");
+    } else if (googleConnected === "false") {
+      alert("Failed to connect Google account. Please try again.");
+    }
+
+    if (googleConnected !== null) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
   }, []);
 
   const loadTeacher = async () => {
     try {
-      setError(null); // Clear previous errors
+      setError(null);
 
-     const res = await axios.get(
-  `http://localhost:5000/api/teachers/email/${teacherEmail}`
-);
+      const res = await axios.get(
+        `http://localhost:5000/api/teachers/email/${teacherEmail}`
+      );
 
-setTeacherId(res.data._id);
+      setTeacherId(res.data._id);
 
-
-
-      // FIXED: Better null/undefined handling
       setTeacherData({
         fullName: res.data?.name || "",
         email: res.data?.email || "",
         phone: res.data?.phone || "",
         subject: res.data?.subject || "",
         bio: res.data?.bio || "",
+        profileImage: res.data?.profileImage || "",
+        googleConnected: res.data?.googleConnected || false,
+        googleEmail: res.data?.googleEmail || "",
       });
 
       setGrades(res.data?.grades || []);
+      setAlBatches(res.data?.alBatches || []);
       setSchedule(res.data?.schedule || []);
     } catch (err) {
       console.error("Error loading teacher:", err);
       setError("Failed to load teacher data. Please try again.");
-      // FIXED: Show user-friendly error message
     }
   };
 
-  // ===========================
-  // SAVE PROFILE
-  // ===========================
+  const handleSaveProfile = async (scheduleToSave, gradesToSave) => {
+    if (!Array.isArray(scheduleToSave)) scheduleToSave = schedule;
+    if (!Array.isArray(gradesToSave)) gradesToSave = grades;
 
-  const handleSaveProfile = async (scheduleToSave) => {
-
-  if (!Array.isArray(scheduleToSave)) {
-    scheduleToSave = schedule;
-  }
-    // FIXED: Basic validation
     if (!teacherData.fullName.trim()) {
       alert("Please enter your full name");
       return;
     }
-
     if (!teacherData.email.trim()) {
       alert("Please enter your email");
       return;
     }
-
-    // FIXED: Email validation
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(teacherData.email)) {
       alert("Please enter a valid email address");
@@ -125,779 +144,780 @@ setTeacherId(res.data._id);
         phone: teacherData.phone,
         subject: teacherData.subject,
         bio: teacherData.bio,
-        grades: grades,
+        profileImage: teacherData.profileImage,
+        grades: gradesToSave,
         schedule: scheduleToSave,
       };
 
-      await axios.put(
-        `http://localhost:5000/api/teachers/${teacherId}`,
-        payload
-      );
+      await axios.put(`http://localhost:5000/api/teachers/${teacherId}`, payload);
 
-      alert("Profile Updated Successfully!");
-      await loadTeacher(); // Refresh data
-    } 
-    
-catch (err) {
-  console.error("FULL ERROR:", err);
-  console.log("Response:", err.response);
-  console.log("Data:", err.response?.data);
-
-  alert(JSON.stringify(err.response?.data || err.message));
-}
-    
-    finally {
+      alert("Profile updated successfully!");
+      await loadTeacher();
+    } catch (err) {
+      console.error("FULL ERROR:", err);
+      console.log("Response:", err.response);
+      console.log("Data:", err.response?.data);
+      alert(JSON.stringify(err.response?.data || err.message));
+    } finally {
       setLoading(false);
     }
   };
 
-  // ===========================
-  // GRADE FUNCTIONS
-  // ===========================
+  const handleConnectGoogle = () => {
+    if (!teacherId) return;
+    // Full-page navigation, not axios — this must leave the SPA to reach
+    // Google's real consent screen.
+    window.location.href = `http://localhost:5000/api/teachers/${teacherId}/google/connect`;
+  };
 
-const handleAddGrade = () => {
-  if (!newGrade) {
-    alert("Please select a grade.");
-    return;
-  }
+  const handleDisconnectGoogle = async () => {
+    if (
+      !window.confirm(
+        "Disconnect your Google account? Your classes will use simulated links until you reconnect."
+      )
+    )
+      return;
 
-  if (grades.includes(newGrade)) {
-    alert("This grade has already been added.");
-    return;
-  }
-
-  setGrades([...grades, newGrade]);
-
-  setNewGrade("");
-
-  setShowAddGrade(false);
-};
-
-  const handleDeleteGrade = (index) => {
-    // FIXED: Confirm before deletion
-    if (window.confirm("Are you sure you want to delete this grade?")) {
-      setGrades(grades.filter((_, i) => i !== index));
+    try {
+      await axios.post(`http://localhost:5000/api/teachers/${teacherId}/google/disconnect`);
+      await loadTeacher();
+      alert("Google account disconnected.");
+    } catch (err) {
+      console.error(err);
+      alert("Failed to disconnect Google account.");
     }
   };
 
-  // ===========================
-  // SCHEDULE FUNCTIONS
-  // ===========================
+  const handleImageUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
 
-const handleAddSchedule = () => {
-  const newScheduleItem = {
-    id: Date.now().toString(),
-    day: "Monday",
-    time: "08:00 - 10:00",
-    grade: "Grade 6",
-    fee: 1500,
+    try {
+      setUploadingImage(true);
+
+      const formData = new FormData();
+      formData.append("profileImage", file);
+
+      const uploadRes = await axios.post(
+        "http://localhost:5000/api/teachers/upload",
+        formData
+      );
+
+      const imageFilename = uploadRes.data.image;
+
+      await axios.put(`http://localhost:5000/api/teachers/${teacherId}`, {
+        name: teacherData.fullName,
+        email: teacherData.email,
+        phone: teacherData.phone,
+        subject: teacherData.subject,
+        bio: teacherData.bio,
+        profileImage: imageFilename,
+        grades,
+        schedule,
+      });
+
+      setTeacherData((prev) => ({ ...prev, profileImage: imageFilename }));
+    } catch (err) {
+      console.error("Error uploading photo:", err);
+      alert("Failed to upload photo. Please try again.");
+    } finally {
+      setUploadingImage(false);
+      e.target.value = "";
+    }
   };
 
-  const updatedSchedule = [...schedule, newScheduleItem];
+  // ---- schedule ----
+  const handleAddSchedule = () => {
+    const newScheduleItem = {
+      id: Date.now().toString(),
+      day: "Monday",
+      time: "08:00 - 10:00",
+      grade: "Grade 6",
+      classType: null,
+      fee: 1500,
+    };
+    const updatedSchedule = [...schedule, newScheduleItem];
+    setSchedule(updatedSchedule);
+    handleSaveProfile(updatedSchedule);
+  };
 
-  setSchedule(updatedSchedule);
-
-  handleSaveProfile(updatedSchedule);
-};
-
-  const handleDeleteSchedule = (index) => {
-    // FIXED: Confirm before deletion
+  const handleDeleteSchedule = (item) => {
     if (window.confirm("Are you sure you want to delete this schedule item?")) {
-      setSchedule(schedule.filter((_, i) => i !== index));
+      const itemId = item._id || item.id;
+      const updated = schedule.filter((s) => (s._id || s.id) !== itemId);
+      setSchedule(updated);
+      handleSaveProfile(updated);
     }
   };
 
   const handleEditSchedule = (item) => {
-    // FIXED: Create a deep copy to avoid reference issues
     setEditingSchedule({ ...item });
     setShowEditModal(true);
   };
 
   const handleUpdateSchedule = () => {
-  if (!editingSchedule) return;
+    if (!editingSchedule) return;
 
-  const updatedSchedule = schedule.map((item) => {
-    const itemId = item._id || item.id;
-    const editId = editingSchedule._id || editingSchedule.id;
+    const updatedSchedule = schedule.map((item) => {
+      const itemId = item._id || item.id;
+      const editId = editingSchedule._id || editingSchedule.id;
+      return itemId === editId ? editingSchedule : item;
+    });
 
-    return itemId === editId ? editingSchedule : item;
-  });
-
-  setSchedule(updatedSchedule);
-
-  setShowEditModal(false);
-  setEditingSchedule(null);
-
-  handleSaveProfile(updatedSchedule);
-};
-
-  const handleLogout = () => {
-    // FIXED: Actual logout logic
-    if (window.confirm("Are you sure you want to logout?")) {
-      // Add your logout logic here
-      // Example: localStorage.removeItem('token');
-      // navigate('/login');
-      alert("Logging out...");
-    }
+    setSchedule(updatedSchedule);
+    setShowEditModal(false);
+    setEditingSchedule(null);
+    handleSaveProfile(updatedSchedule);
   };
 
-  // FIXED: Added close modal function
   const closeModal = () => {
     setShowEditModal(false);
     setEditingSchedule(null);
   };
 
-  // ===========================
-  // RENDER
-  // ===========================
+  // ---- theme tokens (derived only from navy / orange / white / bg) ----
+  const t = {
+    page: COLORS.bg,
+    surface: COLORS.white,
+    surfaceSoft: COLORS.bg,
+    border: "rgba(0,24,69,0.10)",
+    text: COLORS.navy,
+    textMuted: "rgba(0,24,69,0.55)",
+    textFaint: "rgba(0,24,69,0.35)",
+  };
+
+  const primaryBtn = {
+    background: COLORS.primary,
+    color: COLORS.white,
+    border: "none",
+    boxShadow: "0 6px 16px rgba(255,146,4,0.30)",
+  };
+
+  const navyBtn = { background: COLORS.navy, color: COLORS.white, border: "none" };
+  const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
+  const fieldStyle = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
+
+  const initials =
+    teacherData.fullName
+      .split(" ")
+      .map((w) => w.charAt(0))
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() || "T";
+
+  const tabs = [
+    { key: "profile", label: "Profile info", icon: PersonBadge },
+    { key: "grades", label: "Grades", icon: MortarboardFill },
+    { key: "schedule", label: "Schedule", icon: CalendarWeek },
+  ];
+
+  const sortedSchedule = [...schedule].sort(
+    (a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day)
+  );
 
   return (
-    <div className="container-fluid p-0">
-      <div className="row g-0">
+    <div className="d-flex" style={{ height: "100vh", overflow: "hidden" }}>
+      <TeacherSidebar />
 
-        {/* Sidebar - Same as before */}
-        <div
-          className="col-lg-2 d-flex flex-column justify-content-between"
-          style={{
-            background: "linear-gradient(to bottom,#001a70,#0033cc)",
-            minHeight: "100vh",
-          }}
-        >
-          <div>
-            <div className="text-center py-4">
-              <img
-                src={logo}
-                alt="logo"
-                style={{ width: "180px", cursor: "pointer" }}
-                onClick={() => navigate("/")}
-              />
-            </div>
+      <div
+        className="flex-grow-1"
+        style={{ height: "100vh", overflowY: "auto", background: t.page }}
+      >
+        <TeacherTopNavbar title="Teacher profile" subtitle="Manage your profile information" />
 
-            <div className="px-3">
-<NavLink
-  to="/teacher-dashboard"
-  end
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <HouseDoorFill className="me-3" />
-  Dashboard
-</NavLink>
-
-<NavLink
-  to="/teacher-classes"
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <Book className="me-3" />
-  My Classes
-</NavLink>
-
-<NavLink
-  to="/teacher-students"
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <People className="me-3" />
-  Students
-</NavLink>
-
-<NavLink
-  to="/teacher-quizzes"
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <PatchQuestion className="me-3" />
-  Quizzes
-</NavLink>
-
-
-<NavLink
-  to="/teacher-upload-recording"
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <Folder className="me-3" />
-  Study Materials
-</NavLink>
-
-<NavLink
-  to="/teacher-payments"
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <CreditCard className="me-3" />
-  Payments
-</NavLink>
-
-<NavLink
-  to="/teacher-submissions"
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <GraphUp className="me-3" />
-  Results
-</NavLink>
-
-<NavLink
-  to="/teacher-my-profile"
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <PersonCircle className="me-3" />
-  My Profile
-</NavLink>
-
-<NavLink
-  to="/teacher-settings"
-  className={({ isActive }) =>
-    isActive
-      ? "btn btn-light w-100 text-start fw-bold rounded-4 mb-3 p-3"
-      : "btn btn-outline-light border-0 w-100 text-start rounded-4 mb-3 p-3"
-  }
-  style={{ textDecoration: "none" }}
->
-  <Gear className="me-3" />
-  Settings
-</NavLink>
-            </div>
-          </div>
-
-          <div className="p-3">
-            <button
-              className="btn btn-light w-100 rounded-4 fw-bold p-3"
-              onClick={handleLogout}
+        <div className="container-fluid p-4">
+          {error && (
+            <div
+              className="rounded-4 px-4 py-3 mb-4 d-flex align-items-center justify-content-between"
+              style={{ background: t.surface, border: `1px solid ${t.border}` }}
             >
-              <BoxArrowRight className="me-2" />
-              Logout
-            </button>
-          </div>
-        </div>
-
-        {/* Main Content */}
-        <div className="col">
-
-          {/* Navbar */}
-          <div className="bg-white shadow-sm px-4 py-3 d-flex justify-content-between align-items-center">
-            <h2 className="fw-bold mb-0">Teacher Profile</h2>
-
-            <div className="d-flex align-items-center">
-              <Bell size={22} className="me-4" />
-
-              <img
-                src={profile}
-                alt="profile"
-                style={{
-                  width: "55px",
-                  height: "55px",
-                  borderRadius: "50%",
-                  objectFit: "cover",
-                }}
-              />
-
-              <div className="ms-3">
-                <h5 className="mb-0 fw-bold">
-                  {teacherData.fullName || "Loading..."}
-                </h5>
-                <small className="text-muted">Teacher</small>
-              </div>
-
-              <ChevronDown className="ms-3" />
-            </div>
-          </div>
-
-          {/* Main Card */}
-          <div className="container-fluid p-4">
-
-            {/* FIXED: Added error display */}
-            {error && (
-              <div className="alert alert-danger alert-dismissible fade show" role="alert">
+              <div className="d-flex align-items-center gap-2" style={{ color: t.text, fontSize: "13px" }}>
+                <ExclamationTriangle size={15} color={COLORS.navy} />
                 {error}
-                <button
-                  type="button"
-                  className="btn-close"
-                  onClick={() => setError(null)}
-                ></button>
               </div>
-            )}
+              <button
+                className="border-0 bg-transparent"
+                onClick={() => setError(null)}
+                style={{ color: t.textMuted }}
+              >
+                <XLg size={13} />
+              </button>
+            </div>
+          )}
 
-            <div className="card shadow border-0 rounded-4">
-              <div className="card-body p-5">
-
-                {/* Profile Information */}
-                <h3
-                  className="fw-bold mb-4"
-                  style={{
-                    color: "#1a2332",
-                    borderBottom: "3px solid #4a90e2",
-                    paddingBottom: "10px",
-                  }}
+          <div className="row g-4">
+            {/* ================= LEFT: PROFILE SUMMARY CARD ================= */}
+            <div className="col-lg-3">
+              <div
+                className="rounded-4 p-4 text-center"
+                style={{ background: t.surface, border: `1px solid ${t.border}` }}
+              >
+                <div
+                  className="position-relative mx-auto mb-3"
+                  style={{ width: "72px", height: "72px" }}
                 >
-                  Profile Information
-                </h3>
-
-                <div className="row g-4">
-                  <div className="col-md-6">
-                    <label className="form-label fw-bold">Full Name</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      value={teacherData.fullName}
-                      onChange={(e) =>
-                        setTeacherData({
-                          ...teacherData,
-                          fullName: e.target.value,
-                        })
-                      }
+                  {teacherData.profileImage ? (
+                    <img
+                      src={`http://localhost:5000/uploads/${teacherData.profileImage}`}
+                      alt="Profile"
+                      className="rounded-circle"
+                      style={{ width: "72px", height: "72px", objectFit: "cover" }}
                     />
-                  </div>
-
-                  <div className="col-md-6">
-                    <label className="form-label fw-bold">Email</label>
-                    <input
-                      type="email"
-                      className="form-control"
-                      value={teacherData.email}
-                      onChange={(e) =>
-                        setTeacherData({
-                          ...teacherData,
-                          email: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="col-md-6">
-                    <label className="form-label fw-bold">Phone Number</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      value={teacherData.phone}
-                      onChange={(e) =>
-                        setTeacherData({
-                          ...teacherData,
-                          phone: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="col-md-6">
-<label className="form-label fw-bold">
-  Subject
-</label>
-
-<select
-  className="form-select"
-  value={teacherData.subject}
-  onChange={(e) =>
-    setTeacherData({
-      ...teacherData,
-      subject: e.target.value,
-    })
-  }
->
-  <option value="">Select Subject</option>
-
-  <option value="Mathematics">Mathematics</option>
-  <option value="Science">Science</option>
-  <option value="English">English</option>
-  <option value="History">History</option>
-  <option value="ICT">ICT</option>
-  <option value="Sinhala">Sinhala</option>
-  <option value="Tamil">Tamil</option>
-  <option value="Commerce">Commerce</option>
-  <option value="Geography">Geography</option>
-  <option value="Buddhism">Buddhism</option>
-  <option value="Japanese">Japanese</option>
-  <option value="Home Science">Home Science</option>
-  <option value="Biology">Biology</option>
-  <option value="Chemistry">Chemistry</option>
-  <option value="Physics">Physics</option>
-</select>
-                  </div>
-
-                  <div className="col-12">
-                    <label className="form-label fw-bold">About / Bio</label>
-                    <textarea
-                      rows="4"
-                      className="form-control"
-                      value={teacherData.bio}
-                      onChange={(e) =>
-                        setTeacherData({
-                          ...teacherData,
-                          bio: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="text-end mt-4">
-                  <button
-                    type="button"
-                    className="btn btn-primary px-4"
-                    onClick={handleSaveProfile}
-                    disabled={loading}
-                  >
-                    {loading ? "Saving..." : "Save Changes"}
-                  </button>
-                </div>
-
-                <hr className="my-5" />
-
-                {/* Grades You Teach */}
-                <h3
-                  className="fw-bold mb-4"
-                  style={{
-                    color: "#1a2332",
-                    borderBottom: "3px solid #4a90e2",
-                    paddingBottom: "10px",
-                  }}
-                >
-                  Grades You Teach
-                </h3>
-
-                <div className="mb-4">
-                  <div className="d-flex flex-wrap gap-2">
-                    {grades.length === 0 ? (
-                      <p className="text-muted">No grades added yet</p>
-                    ) : (
-                      grades.map((grade, index) => (
-                        <div
-                          key={index}
-                          className="d-flex align-items-center"
-                          style={{
-                            background: "#eaf4ff",
-                            border: "1px solid #4a90e2",
-                            borderRadius: "25px",
-                            padding: "8px 15px",
-                          }}
-                        >
-                          <span className="fw-semibold me-2">{grade}</span>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-danger rounded-circle"
-                            style={{
-                              width: "25px",
-                              height: "25px",
-                              padding: 0,
-                              lineHeight: "1",
-                            }}
-                            onClick={() => handleDeleteGrade(index)}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                <div className="d-flex gap-3">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => setShowAddGrade(true)}
-                  >
-                    + Add Grade
-                  </button>
-
-                  <button
-                    type="button"
-                    className="btn btn-success"
-                    onClick={handleSaveProfile}
-                    disabled={loading}
-                  >
-                    {loading ? "Saving..." : "Save Changes"}
-                  </button>
-                </div>
-
-                {showAddGrade && (
-                  <div
-                    className="card mt-4"
-                    style={{
-                      maxWidth: "400px",
-                      borderRadius: "15px",
-                    }}
-                  >
-                    <div className="card-body">
-                      <h5 className="fw-bold mb-3">Add Grade</h5>
-<select
-  className="form-select mb-3"
-  value={newGrade}
-  onChange={(e) => setNewGrade(e.target.value)}
->
-  <option value="">Select Grade</option>
-
-  <option value="Grade 6">Grade 6</option>
-  <option value="Grade 7">Grade 7</option>
-  <option value="Grade 8">Grade 8</option>
-  <option value="Grade 9">Grade 9</option>
-  <option value="Grade 10">Grade 10</option>
-  <option value="Grade 11">Grade 11</option>
-  <option value="Grade 12">Grade 12</option>
-  <option value="Grade 13">Grade 13</option>
-</select>
-                      <div className="d-flex justify-content-end gap-2">
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => {
-                            setShowAddGrade(false);
-                            setNewGrade("");
-                          }}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={handleAddGrade}
-                        >
-                          Save
-                        </button>
-                      </div>
+                  ) : (
+                    <div
+                      className="rounded-circle d-flex align-items-center justify-content-center"
+                      style={{
+                        width: "72px",
+                        height: "72px",
+                        background: COLORS.navy,
+                        color: COLORS.white,
+                        fontSize: "22px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {initials}
                     </div>
+                  )}
+
+                  <label
+                    htmlFor="teacher-profile-image-input"
+                    className="d-flex align-items-center justify-content-center rounded-circle position-absolute"
+                    style={{
+                      width: "26px",
+                      height: "26px",
+                      right: "-2px",
+                      bottom: "-2px",
+                      background: COLORS.primary,
+                      color: COLORS.white,
+                      border: `2px solid ${t.surface}`,
+                      cursor: uploadingImage ? "not-allowed" : "pointer",
+                      opacity: uploadingImage ? 0.7 : 1,
+                    }}
+                    title="Change photo"
+                  >
+                    <CameraFill size={11} />
+                  </label>
+                  <input
+                    id="teacher-profile-image-input"
+                    type="file"
+                    accept="image/png, image/jpeg, image/jpg"
+                    className="d-none"
+                    disabled={uploadingImage}
+                    onChange={handleImageUpload}
+                  />
+                </div>
+                {uploadingImage && (
+                  <div className="mb-2" style={{ fontSize: "11px", color: t.textMuted }}>
+                    Uploading photo...
                   </div>
                 )}
 
-                <hr className="my-5" />
+                <h6 className="fw-bold mb-1" style={{ color: t.text }}>
+                  {teacherData.fullName || "Your name"}
+                </h6>
 
-                {/* Weekly Class Schedule */}
-                <h3
-                  className="fw-bold mb-4"
-                  style={{
-                    color: "#1a2332",
-                    borderBottom: "3px solid #4a90e2",
-                    paddingBottom: "10px",
-                  }}
-                >
-                  Weekly Class Schedule
-                </h3>
+                {teacherData.subject && (
+                  <span
+                    className="d-inline-block rounded-pill px-3 py-1 fw-bold mb-3"
+                    style={{
+                      background: "rgba(255,146,4,0.15)",
+                      color: COLORS.primary,
+                      fontSize: "11px",
+                    }}
+                  >
+                    {teacherData.subject}
+                  </span>
+                )}
 
-                <div className="table-responsive">
-                  <table className="table table-bordered table-hover align-middle">
-                    <thead
-                      style={{
-                        background: "#4a90e2",
-                        color: "white",
-                      }}
+                <div className="text-start mt-2">
+                  <div
+                    className="d-flex align-items-center gap-2 py-2"
+                    style={{ borderBottom: `1px solid ${t.border}` }}
+                  >
+                    <Envelope size={13} color={COLORS.navy} />
+                    <span className="text-truncate" style={{ fontSize: "11.5px", color: t.textMuted }}>
+                      {teacherData.email || "-"}
+                    </span>
+                  </div>
+                  <div className="d-flex align-items-center gap-2 py-2">
+                    <Telephone size={13} color={COLORS.navy} />
+                    <span style={{ fontSize: "11.5px", color: t.textMuted }}>
+                      {teacherData.phone || "-"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="row g-2 mt-2">
+                  <div className="col-6">
+                    <div className="rounded-4 py-2" style={{ background: t.surfaceSoft }}>
+                      <div className="fw-bold" style={{ fontSize: "16px", color: t.text }}>
+                        {grades.length + alBatches.length}
+                      </div>
+                      <div style={{ fontSize: "9.5px", color: t.textMuted }}>Grades</div>
+                    </div>
+                  </div>
+                  <div className="col-6">
+                    <div className="rounded-4 py-2" style={{ background: t.surfaceSoft }}>
+                      <div className="fw-bold" style={{ fontSize: "16px", color: t.text }}>
+                        {schedule.length}
+                      </div>
+                      <div style={{ fontSize: "9.5px", color: t.textMuted }}>Classes/wk</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ================= RIGHT: TABS + CONTENT ================= */}
+            <div className="col-lg-9">
+              <div className="d-flex flex-wrap gap-2 mb-3">
+                {tabs.map((tab) => {
+                  const active = activeTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                      style={{ fontSize: "13px", padding: "8px 18px", ...(active ? primaryBtn : ghostBtn) }}
+                      onClick={() => setActiveTab(tab.key)}
                     >
-                      <tr>
-                        <th>Day</th>
-                        <th>Time</th>
-                        <th>Grade</th>
-                        <th>Fee (Rs.)</th>
-                        <th width="180">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {schedule.length === 1 ? (
-                        <tr>
-                          <td colSpan="5" className="text-center py-4">
-                            No Classes Added
-                          </td>
-                        </tr>
-                      ) : (
-                        schedule.map((item, index) => (
-                          <tr key={item._id || item.id || index}>
-                            <td>{item.day}</td>
-                            <td>{item.time}</td>
-                            <td>{item.grade}</td>
-                            <td>Rs. {item.fee}</td>
-                            <td>
+                      <tab.icon size={13} />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* ---- GOOGLE CALENDAR CONNECTION ---- */}
+              <div
+                className="rounded-4 p-4 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-3"
+                style={{ background: t.surface, border: `1px solid ${t.border}` }}
+              >
+                <div className="d-flex align-items-center gap-3">
+                  <div
+                    className="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0"
+                    style={{ width: "40px", height: "40px", background: t.surfaceSoft }}
+                  >
+                    <Google size={17} color={COLORS.navy} />
+                  </div>
+                  <div>
+                    <div className="fw-bold" style={{ fontSize: "13.5px", color: t.text }}>
+                      Google Account
+                    </div>
+                    {teacherData.googleConnected ? (
+                      <small className="fw-bold d-flex align-items-center gap-1" style={{ color: "#16a34a" }}>
+                        ✓ Google Connected
+                        <span className="fw-normal" style={{ color: t.textMuted }}>
+                          ({teacherData.googleEmail})
+                        </span>
+                      </small>
+                    ) : (
+                      <small style={{ color: t.textMuted }}>
+                        Connect your Google account to allow calendar access
+                      </small>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn rounded-pill fw-bold border-0"
+                  style={{
+                    ...(teacherData.googleConnected ? ghostBtn : primaryBtn),
+                    fontSize: "12.5px",
+                    padding: "9px 18px",
+                  }}
+                  onClick={teacherData.googleConnected ? handleDisconnectGoogle : handleConnectGoogle}
+                >
+                  {teacherData.googleConnected ? "Disconnect" : "Connect Google Account"}
+                </button>
+              </div>
+
+              {/* ---- PROFILE INFO TAB ---- */}
+              {activeTab === "profile" && (
+                <div
+                  className="rounded-4 p-4"
+                  style={{ background: t.surface, border: `1px solid ${t.border}` }}
+                >
+                  <div className="row g-3">
+                    <div className="col-md-6">
+                      <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                        Full name
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control rounded-pill"
+                        value={teacherData.fullName}
+                        onChange={(e) => setTeacherData({ ...teacherData, fullName: e.target.value })}
+                        style={fieldStyle}
+                      />
+                    </div>
+
+                    <div className="col-md-6">
+                      <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                        Email
+                      </label>
+                      <input
+                        type="email"
+                        className="form-control rounded-pill"
+                        value={teacherData.email}
+                        onChange={(e) => setTeacherData({ ...teacherData, email: e.target.value })}
+                        style={fieldStyle}
+                      />
+                    </div>
+
+                    <div className="col-md-6">
+                      <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                        Phone number
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control rounded-pill"
+                        value={teacherData.phone}
+                        onChange={(e) => setTeacherData({ ...teacherData, phone: e.target.value })}
+                        style={fieldStyle}
+                      />
+                    </div>
+
+                    <div className="col-md-6">
+                      <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                        Subject
+                      </label>
+                      <select
+                        className="form-select rounded-pill"
+                        value={teacherData.subject}
+                        onChange={(e) => setTeacherData({ ...teacherData, subject: e.target.value })}
+                        style={fieldStyle}
+                      >
+                        <option value="">Select subject</option>
+                        {SUBJECTS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="col-12">
+                      <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                        About / bio
+                      </label>
+                      <textarea
+                        rows="4"
+                        className="form-control rounded-4"
+                        value={teacherData.bio}
+                        onChange={(e) => setTeacherData({ ...teacherData, bio: e.target.value })}
+                        style={fieldStyle}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="text-end mt-4">
+                    <button
+                      type="button"
+                      className="btn rounded-pill fw-bold border-0 px-4"
+                      style={primaryBtn}
+                      onClick={() => handleSaveProfile()}
+                      disabled={loading}
+                    >
+                      {loading ? "Saving..." : "Save changes"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* ---- GRADES TAB ---- */}
+              {activeTab === "grades" && (
+                <div
+                  className="rounded-4 p-4"
+                  style={{ background: t.surface, border: `1px solid ${t.border}` }}
+                >
+                  {grades.length === 0 && alBatches.length === 0 ? (
+                    <p style={{ color: t.textFaint, fontSize: "13px" }} className="mb-0">
+                      No grades added yet.
+                    </p>
+                  ) : (
+                    <div className="row g-2">
+                      {grades.map((grade, index) => (
+                        <div className="col-6 col-md-4 col-lg-3" key={`ol-${index}`}>
+                          <div
+                            className="d-flex align-items-center gap-2 rounded-4 p-3 h-100"
+                            style={{ background: t.surfaceSoft }}
+                          >
+                            <div
+                              className="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0"
+                              style={{ width: "32px", height: "32px", background: COLORS.navy }}
+                            >
+                              <MortarboardFill size={14} color={COLORS.white} />
+                            </div>
+                            <span
+                              className="fw-bold text-truncate"
+                              style={{ fontSize: "13.5px", color: t.text }}
+                            >
+                              {formatGradeLabel(grade)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                      {alBatches.map((batch, index) => (
+                        <div className="col-6 col-md-4 col-lg-3" key={`al-${index}`}>
+                          <div
+                            className="d-flex align-items-center gap-2 rounded-4 p-3 h-100"
+                            style={{ background: t.surfaceSoft }}
+                          >
+                            <div
+                              className="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0"
+                              style={{ width: "32px", height: "32px", background: COLORS.navy }}
+                            >
+                              <MortarboardFill size={14} color={COLORS.white} />
+                            </div>
+                            <span
+                              className="fw-bold text-truncate"
+                              style={{ fontSize: "13.5px", color: t.text }}
+                              title={`${batch.batchYear} A/L Batch — ${(batch.classTypes || []).join(", ")}`}
+                            >
+                              {batch.batchYear} A/L Batch
+                              {batch.classTypes?.length ? ` (${batch.classTypes.join(", ")})` : ""}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ---- SCHEDULE TAB ---- */}
+              {activeTab === "schedule" && (
+                <div
+                  className="rounded-4 p-4"
+                  style={{ background: t.surface, border: `1px solid ${t.border}` }}
+                >
+                  <div className="d-flex justify-content-between align-items-center mb-3">
+                    <span style={{ fontSize: "13px", color: t.textMuted }}>
+                      {schedule.length === 0
+                        ? "No classes scheduled"
+                        : `${schedule.length} ${schedule.length === 1 ? "class" : "classes"} scheduled this week`}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                      style={{ ...primaryBtn, fontSize: "13px", padding: "9px 18px" }}
+                      onClick={handleAddSchedule}
+                    >
+                      <Plus size={14} />
+                      Add new class
+                    </button>
+                  </div>
+
+                  {schedule.length === 0 ? (
+                    <div
+                      className="text-center py-4 rounded-4"
+                      style={{ background: t.surfaceSoft, color: t.textFaint, fontSize: "13px" }}
+                    >
+                      No classes added yet.
+                    </div>
+                  ) : (
+                    <div className="row g-3">
+                      {sortedSchedule.map((item, index) => (
+                        <div className="col-md-6 col-lg-4" key={item._id || item.id || index}>
+                          <div
+                            className="rounded-4 p-3 h-100 d-flex flex-column"
+                            style={{ background: t.surfaceSoft, transition: "transform 0.15s ease, box-shadow 0.15s ease" }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.transform = "translateY(-3px)";
+                              e.currentTarget.style.boxShadow = "0 10px 24px rgba(0,24,69,0.10)";
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.transform = "translateY(0)";
+                              e.currentTarget.style.boxShadow = "none";
+                            }}
+                          >
+                            <div className="d-flex justify-content-between align-items-center mb-3">
+                              <span
+                                className="rounded-pill px-3 py-1 fw-bold"
+                                style={{ background: COLORS.navy, color: COLORS.white, fontSize: "11px" }}
+                              >
+                                {item.day}
+                              </span>
+                              <span className="fw-bold" style={{ fontSize: "15px", color: COLORS.primary }}>
+                                Rs. {item.fee}
+                              </span>
+                            </div>
+
+                            <div className="d-flex align-items-center gap-2 mb-2">
+                              <Clock size={13} color={t.textMuted} />
+                              <span style={{ fontSize: "13px", color: t.text }}>{item.time}</span>
+                            </div>
+
+                            <div className="d-flex align-items-center gap-2 mb-3">
+                              <MortarboardFill size={13} color={t.textMuted} />
+                              <span style={{ fontSize: "13px", color: t.textMuted }}>
+                                {item.classType ? `${item.grade} – ${item.classType}` : item.grade}
+                              </span>
+                            </div>
+
+                            <div className="d-flex gap-2 mt-auto">
                               <button
                                 type="button"
-                                className="btn btn-sm btn-primary me-2"
+                                className="btn btn-sm rounded-pill fw-bold border-0 d-flex align-items-center justify-content-center gap-1 flex-grow-1"
+                                style={{ ...navyBtn, fontSize: "12px", padding: "7px 0" }}
                                 onClick={() => handleEditSchedule(item)}
                               >
+                                <Pencil size={12} />
                                 Edit
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-sm btn-danger"
-                                onClick={() => handleDeleteSchedule(index)}
+                                className="btn btn-sm rounded-pill fw-bold d-flex align-items-center justify-content-center gap-1 flex-grow-1"
+                                style={{ ...ghostBtn, fontSize: "12px", padding: "7px 0" }}
+                                onClick={() => handleDeleteSchedule(item)}
                               >
+                                <Trash size={12} />
                                 Delete
                               </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="d-flex justify-content-end mt-3">
-                  <button
-                    type="button"
-                    className="btn btn-success"
-                    onClick={handleAddSchedule}
-                  >
-                    + Add New Class
-                  </button>
-                </div>
-
-                <hr className="my-5" />
-
-                {/* Edit Schedule Modal */}
-                {showEditModal && editingSchedule && (
-                  <div
-                    className="modal show d-block"
-                    style={{
-                      background: "rgba(0,0,0,0.5)",
-                      zIndex: 2000,
-                    }}
-                    onClick={(e) => {
-                      // FIXED: Close modal when clicking backdrop
-                      if (e.target === e.currentTarget) {
-                        closeModal();
-                      }
-                    }}
-                  >
-                    <div className="modal-dialog modal-dialog-centered">
-                      <div className="modal-content">
-                        <div
-                          className="modal-header"
-                          style={{
-                            background: "#4a90e2",
-                            color: "white",
-                          }}
-                        >
-                          <h5 className="modal-title">Edit Class Schedule</h5>
-                          <button
-                            type="button"
-                            className="btn-close btn-close-white"
-                            onClick={closeModal}
-                          ></button>
-                        </div>
-
-                        <div className="modal-body">
-                          <div className="mb-3">
-                            <label className="form-label">Day</label>
-                            <select
-                              className="form-select"
-                              value={editingSchedule.day}
-                              onChange={(e) =>
-                                setEditingSchedule({
-                                  ...editingSchedule,
-                                  day: e.target.value,
-                                })
-                              }
-                            >
-                              <option>Monday</option>
-                              <option>Tuesday</option>
-                              <option>Wednesday</option>
-                              <option>Thursday</option>
-                              <option>Friday</option>
-                              <option>Saturday</option>
-                              <option>Sunday</option>
-                            </select>
-                          </div>
-
-                          <div className="mb-3">
-                            <label className="form-label">Time</label>
-                            <input
-                              type="text"
-                              className="form-control"
-                              value={editingSchedule.time}
-                              onChange={(e) =>
-                                setEditingSchedule({
-                                  ...editingSchedule,
-                                  time: e.target.value,
-                                })
-                              }
-                            />
-                          </div>
-
-                          <div className="mb-3">
-                            <label className="form-label">Grade</label>
-                            <input
-                              type="text"
-                              className="form-control"
-                              value={editingSchedule.grade}
-                              onChange={(e) =>
-                                setEditingSchedule({
-                                  ...editingSchedule,
-                                  grade: e.target.value,
-                                })
-                              }
-                            />
-                          </div>
-
-                          <div className="mb-3">
-                            <label className="form-label">Fee</label>
-                            <input
-                              type="number"
-                              className="form-control"
-                              value={editingSchedule.fee}
-                              onChange={(e) =>
-                                setEditingSchedule({
-                                  ...editingSchedule,
-                                  fee: Number(e.target.value),
-                                })
-                              }
-                            />
+                            </div>
                           </div>
                         </div>
-
-                        <div className="modal-footer">
-                          <button
-                            className="btn btn-secondary"
-                            onClick={closeModal}
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            className="btn btn-primary"
-                            onClick={handleUpdateSchedule}
-                          >
-                            Update
-                          </button>
-                        </div>
-                      </div>
+                      ))}
                     </div>
-                  </div>
-                )}
-
-              </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
       </div>
+
+      {/* ================= EDIT SCHEDULE MODAL ================= */}
+      {showEditModal && editingSchedule && (
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeModal();
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1050,
+            background: "rgba(0,24,69,0.35)",
+            backdropFilter: "blur(2px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            className="rounded-4"
+            style={{
+              background: COLORS.white,
+              width: "100%",
+              maxWidth: "440px",
+              boxShadow: "0 20px 50px rgba(0,24,69,0.25)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              className="d-flex justify-content-between align-items-center px-4 py-3"
+              style={{ borderBottom: `1px solid ${t.border}` }}
+            >
+              <h6 className="fw-bold mb-0" style={{ color: t.text }}>
+                Edit class schedule
+              </h6>
+              <button
+                onClick={closeModal}
+                className="d-flex align-items-center justify-content-center border-0"
+                style={{
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "50%",
+                  background: t.surfaceSoft,
+                  color: t.text,
+                }}
+              >
+                <XLg size={13} />
+              </button>
+            </div>
+
+            <div className="p-4">
+              <div className="mb-3">
+                <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                  Day
+                </label>
+                <select
+                  className="form-select rounded-pill"
+                  value={editingSchedule.day}
+                  onChange={(e) => setEditingSchedule({ ...editingSchedule, day: e.target.value })}
+                  style={fieldStyle}
+                >
+                  {DAYS.map((d) => (
+                    <option key={d}>{d}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="mb-3">
+                <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                  Time
+                </label>
+                <input
+                  type="text"
+                  className="form-control rounded-pill"
+                  value={editingSchedule.time}
+                  onChange={(e) => setEditingSchedule({ ...editingSchedule, time: e.target.value })}
+                  style={fieldStyle}
+                />
+              </div>
+
+              <div className="mb-3">
+                <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                  Grade
+                </label>
+                <GradeFilterSelect
+                  value={editingSchedule.grade}
+                  onChange={(g) => setEditingSchedule({ ...editingSchedule, grade: g, classType: "" })}
+                  classType={editingSchedule.classType}
+                  onClassTypeChange={(c) => setEditingSchedule({ ...editingSchedule, classType: c })}
+                  format="label"
+                  placeholder="Select grade"
+                  className="form-select rounded-pill mb-2"
+                  style={fieldStyle}
+                />
+              </div>
+
+              <div className="mb-4">
+                <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                  Fee
+                </label>
+                <input
+                  type="number"
+                  className="form-control rounded-pill"
+                  value={editingSchedule.fee}
+                  onChange={(e) =>
+                    setEditingSchedule({ ...editingSchedule, fee: Number(e.target.value) })
+                  }
+                  style={fieldStyle}
+                />
+              </div>
+
+              <div className="d-flex gap-2">
+                <button
+                  className="btn rounded-pill fw-bold border-0 flex-grow-1"
+                  style={primaryBtn}
+                  onClick={handleUpdateSchedule}
+                >
+                  Update
+                </button>
+                <button
+                  className="btn rounded-pill fw-bold flex-grow-1"
+                  style={ghostBtn}
+                  onClick={closeModal}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
