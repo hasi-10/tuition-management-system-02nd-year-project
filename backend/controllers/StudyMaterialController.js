@@ -7,6 +7,7 @@ const Course = require("../models/Course/course");
 const ClassSession = require("../models/ClassSession");
 const Enrollment = require("../models/Enrollment/enrollment");
 const Notification = require("../models/Notification");
+const Teacher = require("../models/Teacher/teacher");
 
 const MATERIALS_DIR = path.join(__dirname, "..", "uploads", "materials");
 
@@ -104,11 +105,32 @@ const getMaterialsForTeacher = async (req, res) => {
 
 // =================================
 // GET ALL MATERIALS (admin) — GET /api/study-materials
+// StudyMaterial itself never stored a denormalized teacherName (neither
+// the model nor the Teacher upload form ever set one), so the uploader's
+// display name is resolved here via the existing teacherId reference —
+// reusing that relationship, not adding a new field. A manual lookup map
+// is used instead of .populate() (StudyMaterial.teacherId's ref string
+// is "Teacher", but the model is actually registered lowercase as
+// "teacher" — a pre-existing mismatch elsewhere in this codebase, left
+// alone rather than touching the model; this matches the same
+// find-by-ids-then-map pattern already used throughout the backend).
 // =================================
 const getAllMaterials = async (req, res) => {
   try {
     const materials = await StudyMaterial.find().sort({ createdAt: -1 });
-    res.json({ success: true, data: materials });
+
+    const teacherIds = [...new Set(materials.map((m) => m.teacherId?.toString()).filter(Boolean))];
+    const teachers = await Teacher.find({ _id: { $in: teacherIds } }).select("name");
+    const teacherNameById = {};
+    teachers.forEach((t) => (teacherNameById[t._id.toString()] = t.name));
+
+    const data = materials.map((m) => {
+      const obj = m.toObject();
+      obj.teacherName = teacherNameById[m.teacherId?.toString()] || "Teacher";
+      return obj;
+    });
+
+    res.json({ success: true, data });
   } catch (err) {
     console.log(err);
     res.status(500).json({ success: false, message: err.message });

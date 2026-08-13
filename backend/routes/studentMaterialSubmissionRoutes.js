@@ -10,6 +10,7 @@ const {
   getAllSubmissions,
   viewSubmission,
   downloadSubmission,
+  deleteSubmission,
 } = require("../controllers/StudentMaterialSubmissionController");
 
 // Handwritten-work PDF submissions — a brand-new route (no existing
@@ -35,5 +36,9 @@ router.get("/", requireAuth, requireRole("admin"), getAllSubmissions);
 // only; teacher: own classes only; admin: any).
 router.get("/:id/view", requireAuth, requireRole("student", "teacher", "admin"), viewSubmission);
 router.get("/:id/download", requireAuth, requireRole("student", "teacher", "admin"), downloadSubmission);
+
+// Delete — admin only. Removes only this submission's own record/file,
+// never the original StudyMaterial it was submitted against.
+router.delete("/:id", requireAuth, requireRole("admin"), deleteSubmission);
 
 module.exports = router;

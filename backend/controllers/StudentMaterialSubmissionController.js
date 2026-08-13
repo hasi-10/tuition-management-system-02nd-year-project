@@ -198,6 +198,29 @@ const downloadSubmission = async (req, res) => {
   }
 };
 
+// =================================
+// DELETE SUBMISSION (admin only) — DELETE /api/student-submissions/:id
+// Removes this one submission's own record + its own file only — never
+// touches the original StudyMaterial (the teacher's lesson PDF) the
+// student submitted work against.
+// =================================
+const deleteSubmission = async (req, res) => {
+  try {
+    const submission = await StudentMaterialSubmission.findByIdAndDelete(req.params.id);
+    if (!submission) {
+      return res.status(404).json({ success: false, message: "Submission not found." });
+    }
+
+    const filePath = path.join(FILES_DIR, submission.fileUrl);
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+
+    res.json({ success: true, message: "Submission deleted successfully" });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 module.exports = {
   uploadSubmission,
   getMySubmissions,
@@ -205,4 +228,5 @@ module.exports = {
   getAllSubmissions,
   viewSubmission,
   downloadSubmission,
+  deleteSubmission,
 };

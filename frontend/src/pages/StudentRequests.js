@@ -58,6 +58,7 @@ function StudentRequests() {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [myTeachers, setMyTeachers] = useState([]); // [{ _id, name, subject }] — only from enrolled classes
+  const [enrolledSubjects, setEnrolledSubjects] = useState([]); // subjects from the student's own enrolled courses
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [formData, setFormData] = useState(EMPTY_FORM);
@@ -113,15 +114,17 @@ function StudentRequests() {
         }
       });
       setMyTeachers([...byId.values()]);
+      setEnrolledSubjects([...new Set(enrollments.map((e) => e.courseId?.subject).filter(Boolean))].sort());
     } catch (err) {
       console.log(err);
       setMyTeachers([]);
+      setEnrolledSubjects([]);
     }
   };
 
   const handleCreate = async () => {
     if (!formData.title.trim()) {
-      alert("Please enter a subject.");
+      alert("Please select a subject.");
       return;
     }
     if (!formData.description.trim()) {
@@ -351,14 +354,21 @@ function StudentRequests() {
 
               <div className="mb-3">
                 <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>Subject</label>
-                <input
-                  type="text"
-                  className="form-control rounded-pill"
-                  placeholder="e.g. Payment not updated"
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  style={fieldStyle}
-                />
+                {enrolledSubjects.length === 0 ? (
+                  <div className="rounded-3" style={{ background: t.surfaceSoft, color: t.textFaint, fontSize: 13, padding: "12px 14px" }}>
+                    No enrolled subjects found — you'll need an active enrollment first.
+                  </div>
+                ) : (
+                  <select
+                    className="form-select rounded-pill"
+                    value={formData.title}
+                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                    style={fieldStyle}
+                  >
+                    <option value="">Select a subject…</option>
+                    {enrolledSubjects.map((s) => (<option key={s} value={s}>{s}</option>))}
+                  </select>
+                )}
               </div>
 
               <div className="mb-3">

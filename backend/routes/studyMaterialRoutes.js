@@ -3,7 +3,7 @@ const router = express.Router();
 
 const materialUpload = require("../middleware/materialUpload");
 const requireActiveCourseAccess = require("../middleware/requireActiveCourseAccess");
-const { attachUserIfPresent } = require("../middleware/auth");
+const { attachUserIfPresent, requireAuth, requireRole } = require("../middleware/auth");
 const StudyMaterial = require("../models/StudyMaterial");
 
 // Prefers the verified JWT's studentId over the ?studentId= query param
@@ -80,8 +80,12 @@ router.get(
   downloadMaterial
 );
 
-// Admin: every material across every course.
-router.get("/", getAllMaterials);
+// Admin: every material across every course. No frontend caller relied on
+// this being ungated (verified via grep across the frontend), so this is
+// pure hardening — Admin authorization is now enforced here, not just by
+// hiding the page's nav link. Every other route above keeps using the
+// lenient attachUserIfPresent (Student/Teacher access unchanged).
+router.get("/", requireAuth, requireRole("admin"), getAllMaterials);
 
 // Generic by-id — kept after the more specific routes above.
 router.get("/:id", getMaterialById);

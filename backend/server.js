@@ -1,3 +1,14 @@
+// This network's DNS resolver intermittently fails MongoDB Atlas's SRV
+// lookup (querySrv ENOTFOUND) when Node tries IPv6 first or hits a flaky
+// local resolver, even though the OS resolver and a plain IPv4 lookup
+// succeed every time. Pointing at public resolvers + forcing IPv4 first
+// fixes it durably regardless of how the process is launched (node,
+// nodemon, npm start/dev) instead of relying on a CLI flag being
+// remembered each time.
+const dns = require("node:dns/promises");
+dns.setServers(["1.1.1.1", "8.8.8.8"]);
+dns.setDefaultResultOrder("ipv4first");
+
 require("dotenv").config();
 
 const contactRoutes = require("./routes/contact");
