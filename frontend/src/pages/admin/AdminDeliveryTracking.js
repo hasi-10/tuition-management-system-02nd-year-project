@@ -10,8 +10,6 @@ import {
   Search,
   Truck,
   HourglassSplit,
-  GearFill,
-  Send,
   CheckCircleFill,
   XCircleFill,
   ClockFill,
@@ -41,17 +39,25 @@ const COLORS = {
 const STEPS = [
   { key: "Pending", label: "Requested", icon: HourglassSplit },
   { key: "Approved", label: "Approved", icon: CheckCircleFill },
-  { key: "Preparing", label: "Preparing", icon: GearFill },
-  { key: "Dispatched", label: "Dispatched", icon: Send },
   { key: "In Transit", label: "In transit", icon: Truck },
   { key: "Delivered", label: "Delivered", icon: CheckCircleFill },
 ];
+
+// Preparing/Dispatched were retired from the delivery UI — the visible
+// pipeline is now Requested -> Approved -> In transit -> Delivered. This is
+// a UI-only change: the backend still defines and accepts both stages, so a
+// record saved before this change (or by any non-UI caller) can still arrive
+// with one of them. Mapping them onto the nearest surviving stage keeps such
+// an order rendering sensibly instead of silently collapsing to step 0 and
+// showing the "Pending" badge. Nothing here writes a status back.
+const RETIRED_STAGES = { Preparing: "In Transit", Dispatched: "In Transit" };
+const displayStatus = (status) => RETIRED_STAGES[status] || status;
 
 const STATUS_TABS = ["All", ...STEPS.map((s) => s.key), "Rejected"];
 const BOARD_COLUMNS = [...STEPS.map((s) => s.key), "Rejected"];
 
 const stepIndex = (status) => {
-  const i = STEPS.findIndex((s) => s.key === status);
+  const i = STEPS.findIndex((s) => s.key === displayStatus(status));
   return i === -1 ? 0 : i;
 };
 
@@ -103,7 +109,9 @@ function AdminDeliveryTracking() {
     (o.lessonTitle || "").toLowerCase().includes(search.toLowerCase()) ||
     (o.trackingNumber || "").toLowerCase().includes(search.toLowerCase());
 
-  const filteredOrders = orders.filter((o) => matchesQuery(o) && (statusTab === "All" || o.status === statusTab));
+  const filteredOrders = orders.filter(
+    (o) => matchesQuery(o) && (statusTab === "All" || displayStatus(o.status) === statusTab)
+  );
   const boardOrders = orders.filter(matchesQuery);
 
   const toggleExpanded = (id) => {
@@ -131,11 +139,10 @@ function AdminDeliveryTracking() {
   const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
 
   // each delivery status gets its own accent color so the stage reads at a glance
-  const statusTone = (status) => {
+  const statusTone = (rawStatus) => {
+    const status = displayStatus(rawStatus);
     if (status === "Delivered") return { bg: "#10b9811f", color: "#10b981" };
     if (status === "In Transit") return { bg: "#8b5cf61f", color: "#8b5cf6" };
-    if (status === "Dispatched") return { bg: "#4f46e51f", color: "#4f46e5" };
-    if (status === "Preparing") return { bg: "#6366f11f", color: "#6366f1" };
     if (status === "Approved") return { bg: "#0ea5e91f", color: "#0ea5e9" };
     if (status === "Rejected") return { bg: "#ef44441f", color: "#ef4444" };
     return { bg: "#f59e0b1f", color: "#f59e0b" }; // Pending
@@ -143,7 +150,7 @@ function AdminDeliveryTracking() {
 
   const statCards = [
     { label: "Pending", value: orders.filter((o) => o.status === "Pending").length, icon: HourglassSplit, color: "#f59e0b" },
-    { label: "In progress", value: orders.filter((o) => ["Approved", "Preparing", "Dispatched", "In Transit"].includes(o.status)).length, icon: Truck, color: "#4f46e5" },
+    { label: "In progress", value: orders.filter((o) => ["Approved", "In Transit"].includes(displayStatus(o.status))).length, icon: Truck, color: "#4f46e5" },
     { label: "Delivered", value: orders.filter((o) => o.status === "Delivered").length, icon: CheckCircleFill, color: "#10b981" },
     { label: "Rejected", value: orders.filter((o) => o.status === "Rejected").length, icon: XCircleFill, color: "#ef4444" },
   ];
@@ -151,7 +158,7 @@ function AdminDeliveryTracking() {
   // ---- analytics: orders-by-status chart + derived stats ----
   const chartData = STEPS.map((s) => ({
     status: s.key === "In Transit" ? "Transit" : s.key,
-    count: orders.filter((o) => o.status === s.key).length,
+    count: orders.filter((o) => displayStatus(o.status) === s.key).length,
   }));
 
   const avgProcessingDays = useMemo(() => {
@@ -161,7 +168,7 @@ function AdminDeliveryTracking() {
     return (total / delivered.length).toFixed(1);
   }, [orders]);
 
-  const activeShipments = orders.filter((o) => ["Approved", "Preparing", "Dispatched", "In Transit"].includes(o.status)).length;
+  const activeShipments = orders.filter((o) => ["Approved", "In Transit"].includes(displayStatus(o.status))).length;
 
   return (
     <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
@@ -473,7 +480,7 @@ function AdminDeliveryTracking() {
                 {viewMode === "board" && (
                   <div className="row g-3">
                     {BOARD_COLUMNS.map((status) => {
-                      const columnOrders = boardOrders.filter((o) => o.status === status);
+                      const columnOrders = boardOrders.filter((o) => displayStatus(o.status) === status);
                       const tone = statusTone(status);
                       return (
                         <div className="col-md-6 col-xl-3" key={status}>

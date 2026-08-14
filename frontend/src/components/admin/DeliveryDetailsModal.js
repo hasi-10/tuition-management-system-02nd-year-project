@@ -34,21 +34,27 @@ const COLORS = {
 const STEPS = [
   { key: "Pending", label: "Requested", desc: (order) => `Requested ${new Date(order.createdAt).toLocaleDateString()}` },
   { key: "Approved", label: "Approved", desc: () => "Reviewed and approved" },
-  { key: "Preparing", label: "Preparing", desc: () => "Package being prepared" },
-  { key: "Dispatched", label: "Dispatched", desc: () => "Handed to courier" },
   { key: "In Transit", label: "In transit", desc: () => "Courier is delivering the package" },
   { key: "Delivered", label: "Delivered", desc: (order) => (order.deliveredDate ? `Delivered ${new Date(order.deliveredDate).toLocaleDateString()}` : "Successfully delivered to the student") },
 ];
 
+// Preparing/Dispatched were retired from this UI — see the same note in
+// pages/admin/AdminDeliveryTracking.js. Display-only mapping; the backend
+// still accepts both stages and nothing here writes them back.
+const RETIRED_STAGES = { Preparing: "In Transit", Dispatched: "In Transit" };
+const displayStatus = (status) => RETIRED_STAGES[status] || status;
+
 const stepIndex = (status) => {
-  const i = STEPS.findIndex((s) => s.key === status);
+  const i = STEPS.findIndex((s) => s.key === displayStatus(status));
   return i === -1 ? 0 : i;
 };
 
-// The delivery-progression endpoint (PUT /material-requests/:id/status)
-// only accepts these — Pending->Approved is done via the separate
-// approve/reject actions elsewhere, not this modal.
-const ADVANCEABLE = ["Preparing", "Dispatched", "In Transit", "Delivered"];
+// The stages this modal offers to advance an order to. Pending->Approved is
+// done via the separate approve/reject actions elsewhere, not here. With
+// Preparing/Dispatched retired, Approved now advances straight to In Transit.
+// The endpoint (PUT /material-requests/:id/status) is unchanged and still
+// accepts the retired stages — this UI simply no longer offers them.
+const ADVANCEABLE = ["In Transit", "Delivered"];
 
 function DeliveryDetailsModal({ order, darkMode, onClose, onUpdateStatus }) {
   const t = {
@@ -64,11 +70,10 @@ function DeliveryDetailsModal({ order, darkMode, onClose, onUpdateStatus }) {
   const navyBtn = { background: darkMode ? "rgba(255,255,255,0.12)" : COLORS.navy, color: COLORS.white, border: "none" };
   const primaryBtn = { background: COLORS.primary, color: COLORS.white, border: "none", boxShadow: "0 6px 16px rgba(255,146,4,0.30)" };
 
-  const statusTone = (status) => {
+  const statusTone = (rawStatus) => {
+    const status = displayStatus(rawStatus);
     if (status === "Delivered") return { bg: "#10b9811f", color: "#10b981" };
     if (status === "In Transit") return { bg: "#8b5cf61f", color: "#8b5cf6" };
-    if (status === "Dispatched") return { bg: "#4f46e51f", color: "#4f46e5" };
-    if (status === "Preparing") return { bg: "#6366f11f", color: "#6366f1" };
     if (status === "Approved") return { bg: "#0ea5e91f", color: "#0ea5e9" };
     if (status === "Rejected") return { bg: "#ef44441f", color: "#ef4444" };
     return { bg: "#f59e0b1f", color: "#f59e0b" }; // Pending
@@ -158,7 +163,7 @@ function DeliveryDetailsModal({ order, darkMode, onClose, onUpdateStatus }) {
                 className="rounded-pill px-3 py-1 fw-bold"
                 style={{ background: tone.bg, color: tone.color, fontSize: "11px" }}
               >
-                {order.status}
+                {displayStatus(order.status)}
               </span>
             </div>
 

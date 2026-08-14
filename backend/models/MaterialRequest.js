@@ -4,14 +4,20 @@ const mongoose = require("mongoose");
 // StudyMaterial. This single record IS the delivery order too, once
 // approved — its own status field carries on through the delivery
 // lifecycle instead of creating a second, duplicate "Delivery" collection
-// (Pending/Approved are the request-review stages; Preparing onward are
+// (Pending/Approved are the request-review stages; In Transit onward are
 // the delivery-tracking stages).
+//
+// "Pending" is the stored value for the initial requested state and is
+// displayed to users as "Requested" — kept as-is rather than renamed, so no
+// existing document has to be migrated.
+//
+// The visible pipeline is exactly:
+//   Pending (Requested) -> Approved -> In Transit -> Delivered
+// with Rejected as a separate terminal outcome from Pending.
 const STATUSES = [
   "Pending",
   "Approved",
   "Rejected",
-  "Preparing",
-  "Dispatched",
   "In Transit",
   "Delivered",
 ];

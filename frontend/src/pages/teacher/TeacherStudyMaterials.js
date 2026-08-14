@@ -30,6 +30,10 @@ const RED = "#e5262f";
 
 const MAX_BYTES = 25 * 1024 * 1024; // 25MB, matching backend/middleware/materialUpload.js
 
+// Optional cover image limits — also mirrored in backend/middleware/materialUpload.js
+const MAX_COVER_BYTES = 5 * 1024 * 1024; // 5MB
+const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
 function bytesToSize(bytes) {
   if (!bytes) return "0 B";
   const units = ["B", "KB", "MB"];
@@ -64,6 +68,7 @@ function TeacherStudyMaterials() {
   const [description, setDescription] = useState("");
   const [hasPrintedVersion, setHasPrintedVersion] = useState(false);
   const [file, setFile] = useState(null);
+  const [coverImage, setCoverImage] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -156,6 +161,7 @@ function TeacherStudyMaterials() {
     setDescription("");
     setHasPrintedVersion(false);
     setFile(null);
+    setCoverImage(null);
     setError("");
     setEditingId(null);
   };
@@ -166,8 +172,25 @@ function TeacherStudyMaterials() {
     setDescription(material.description || "");
     setHasPrintedVersion(material.hasPrintedVersion);
     setFile(null);
+    setCoverImage(null);
     setError("");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Optional cover image, shown on the student's Order Material cards.
+  // Validated here for a fast message; the backend enforces the same rules.
+  const validateAndSetCover = (f) => {
+    setError("");
+    if (!f) return;
+    if (!COVER_TYPES.includes(f.type)) {
+      setError("The cover image must be a JPG, PNG or WEBP file.");
+      return;
+    }
+    if (f.size > MAX_COVER_BYTES) {
+      setError("That cover image is larger than the 5 MB limit.");
+      return;
+    }
+    setCoverImage(f);
   };
 
   const validateAndSet = (f) => {
@@ -206,6 +229,9 @@ function TeacherStudyMaterials() {
     form.append("description", description);
     form.append("hasPrintedVersion", hasPrintedVersion);
     if (file) form.append("pdf", file);
+    // Optional — omitted entirely when unchanged, so editing a material
+    // without picking a new image keeps whatever cover it already had.
+    if (coverImage) form.append("coverImage", coverImage);
 
     if (!editingId) {
       form.append("courseId", course._id);
@@ -410,6 +436,44 @@ function TeacherStudyMaterials() {
                       placeholder="Optional notes about this lesson"
                       style={{ width: "100%", fontSize: 13.5, color: t.text, background: t.surfaceSoft, border: `1px solid ${t.borderStrong}`, borderRadius: 13, padding: "12px 14px", outline: "none", resize: "vertical" }}
                     />
+                  </div>
+
+                  {/* Optional cover image — shown on the students' Order
+                      Material cards. Materials without one fall back to a
+                      generated subject tile, so this is never required. */}
+                  <div className="col-12">
+                    <label className="fw-bold d-block mb-2" style={{ fontSize: 12.5, color: t.text }}>
+                      Cover image <span style={{ fontWeight: 400, color: t.textMuted }}>— optional, shown when students order a printed copy</span>
+                    </label>
+                    <div className="d-flex align-items-center gap-3 flex-wrap">
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(e) => validateAndSetCover(e.target.files?.[0])}
+                        style={{ fontSize: 12.5, color: t.text }}
+                      />
+                      {coverImage && (
+                        <>
+                          <img
+                            src={URL.createObjectURL(coverImage)}
+                            alt="Cover preview"
+                            style={{ height: 46, width: 70, objectFit: "cover", borderRadius: 8, border: `1px solid ${t.borderStrong}` }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setCoverImage(null)}
+                            style={{ ...btnBase, ...ghostBtn, padding: "6px 14px", fontSize: 12 }}
+                          >
+                            Remove
+                          </button>
+                        </>
+                      )}
+                      {!coverImage && editingId && (
+                        <span style={{ fontSize: 12, color: t.textMuted }}>
+                          Keeping the current cover image.
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 

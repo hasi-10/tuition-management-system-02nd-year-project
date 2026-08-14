@@ -6,16 +6,12 @@ import {
   BoxSeamFill,
   HourglassSplit,
   Truck,
-  Send,
-  GearFill,
   CheckCircleFill,
   XCircleFill,
   Hash,
   Calendar3,
   UpcScan,
   MortarboardFill,
-  CheckLg,
-  XLg,
 } from "react-bootstrap-icons";
 
 // Brand palette — only these four colors are used anywhere in this file.
@@ -33,18 +29,26 @@ const COLORS = {
 
 // Same lifecycle as StudentMaterialTracking.js — a teacher reviews
 // (Approve/Reject) a student's printed-copy request; once approved, the
-// same record continues on as the delivery order (Preparing onward).
+// same record continues on as the delivery order (In transit onward).
 const STEPS = [
   { key: "Pending", label: "Requested", icon: HourglassSplit, color: "#f59e0b" },
   { key: "Approved", label: "Approved", icon: CheckCircleFill, color: "#0ea5e9" },
-  { key: "Preparing", label: "Preparing", icon: GearFill, color: "#6366f1" },
-  { key: "Dispatched", label: "Dispatched", icon: Send, color: "#4f46e5" },
   { key: "In Transit", label: "In transit", icon: Truck, color: "#8b5cf6" },
   { key: "Delivered", label: "Delivered", icon: CheckCircleFill, color: "#10b981" },
 ];
 
+// Preparing/Dispatched were retired from the delivery UI — the visible
+// pipeline is now Requested -> Approved -> In transit -> Delivered. UI-only:
+// the backend still defines and accepts both stages, so an order saved
+// before this change can still arrive with one of them; mapping it to the
+// nearest surviving stage keeps it rendering sensibly instead of collapsing
+// to step 0. Nothing here writes a status back — this page only ever calls
+// the unchanged approve/reject endpoints.
+const RETIRED_STAGES = { Preparing: "In Transit", Dispatched: "In Transit" };
+const displayStatus = (status) => RETIRED_STAGES[status] || status;
+
 const stepIndex = (status) => {
-  const i = STEPS.findIndex((s) => s.key === status);
+  const i = STEPS.findIndex((s) => s.key === displayStatus(status));
   return i === -1 ? 0 : i;
 };
 
@@ -53,7 +57,6 @@ function TeacherMaterialTracking() {
   const [orders, setOrders] = useState([]);
   const [statusTab, setStatusTab] = useState("All");
   const [loading, setLoading] = useState(true);
-  const [acting, setActing] = useState(null);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
@@ -81,32 +84,9 @@ function TeacherMaterialTracking() {
     }
   };
 
-  const handleApprove = async (order) => {
-    setActing(order._id);
-    try {
-      await API.put(`/material-requests/${order._id}/approve`, { reviewedBy: "teacher" });
-      loadOrders();
-    } catch (err) {
-      console.log(err);
-      alert(err.response?.data?.message || "Failed to approve this request.");
-    } finally {
-      setActing(null);
-    }
-  };
-
-  const handleReject = async (order) => {
-    const reason = window.prompt("Reason for rejecting this request (optional):") || "";
-    setActing(order._id);
-    try {
-      await API.put(`/material-requests/${order._id}/reject`, { reviewedBy: "teacher", rejectionReason: reason });
-      loadOrders();
-    } catch (err) {
-      console.log(err);
-      alert(err.response?.data?.message || "Failed to reject this request.");
-    } finally {
-      setActing(null);
-    }
-  };
+  // NOTE: there are deliberately no approve/reject handlers here. The admin
+  // owns the entire delivery lifecycle (approve, reject, In Transit,
+  // Delivered); a teacher only observes requests for their own materials.
 
   // ---- theme tokens (derived only from navy / orange / white / bg) ----
   const t = {
@@ -122,14 +102,14 @@ function TeacherMaterialTracking() {
   const navyBtn = { background: darkMode ? "rgba(255,255,255,0.12)" : COLORS.navy, color: COLORS.white, border: "none" };
   const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
 
-  const statusTone = (status) => STEPS.find((s) => s.key === status) || STEPS[0];
+  const statusTone = (status) => STEPS.find((s) => s.key === displayStatus(status)) || STEPS[0];
 
   const STATUS_TABS = ["All", ...STEPS.map((s) => s.key), "Rejected"];
-  const filteredOrders = orders.filter((o) => statusTab === "All" || o.status === statusTab);
+  const filteredOrders = orders.filter((o) => statusTab === "All" || displayStatus(o.status) === statusTab);
 
   const statCards = [
     { label: "Pending review", value: orders.filter((o) => o.status === "Pending").length, icon: HourglassSplit, color: "#f59e0b" },
-    { label: "In transit", value: orders.filter((o) => o.status === "In Transit" || o.status === "Dispatched").length, icon: Truck, highlight: true },
+    { label: "In transit", value: orders.filter((o) => displayStatus(o.status) === "In Transit").length, icon: Truck, highlight: true },
     { label: "Delivered", value: orders.filter((o) => o.status === "Delivered").length, icon: CheckCircleFill, color: "#10b981" },
     { label: "Rejected", value: orders.filter((o) => o.status === "Rejected").length, icon: XCircleFill, color: "#ef4444" },
   ];
@@ -262,23 +242,15 @@ function TeacherMaterialTracking() {
                   </div>
 
                   {isPending ? (
-                    <div className="d-flex gap-2">
-                      <button
-                        className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
-                        disabled={acting === order._id}
-                        onClick={() => handleApprove(order)}
-                        style={{ background: "#10b9811f", color: "#10b981", fontSize: "12.5px", padding: "8px 18px" }}
-                      >
-                        <CheckLg size={13} /> Approve
-                      </button>
-                      <button
-                        className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
-                        disabled={acting === order._id}
-                        onClick={() => handleReject(order)}
-                        style={{ background: "#ef44441f", color: "#ef4444", fontSize: "12.5px", padding: "8px 18px" }}
-                      >
-                        <XLg size={13} /> Reject
-                      </button>
+                    /* Read-only for a teacher: the admin owns the whole
+                       delivery process, including approval. A teacher sees
+                       that a request has come in for their material, and
+                       follows it, but never acts on it. */
+                    <div className="rounded-3 d-flex align-items-center gap-2" style={{ background: t.surfaceSoft, padding: "12px 16px" }}>
+                      <HourglassSplit size={16} color="#f59e0b" />
+                      <span style={{ fontSize: "12.5px", color: t.textMuted, fontWeight: 600 }}>
+                        Waiting for admin approval.
+                      </span>
                     </div>
                   ) : isRejected ? (
                     <div className="rounded-3 d-flex align-items-center gap-2" style={{ background: "#ef44441a", padding: "12px 16px" }}>

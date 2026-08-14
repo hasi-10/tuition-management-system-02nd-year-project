@@ -19,6 +19,7 @@ import {
   TrophyFill,
   BookHalf,
   ChatLeftTextFill,
+  BoxSeam,
 } from "react-bootstrap-icons";
 import logo from "../assets/image-removebg-preview.png";
 
@@ -63,6 +64,7 @@ function StudentSidebar() {
         { key: "results", label: "Assessment Results", Icon: FileText, activePath: "/results", onClick: () => navigate("/results") },
         { key: "study-materials", label: "Study Materials", Icon: BookHalf, activePath: "/student-study-materials", onClick: () => navigate("/student-study-materials") },
         { key: "requests", label: "Requests", Icon: ChatLeftTextFill, activePath: "/student-requests", onClick: () => navigate("/student-requests") },
+        { key: "order-material", label: "Order Material", Icon: BoxSeam, activePath: "/order-material", onClick: () => navigate("/order-material") },
         { key: "material", label: "Material Tracking", Icon: Folder, activePath: "/material-tracking", onClick: () => navigate("/material-tracking") },
         { key: "settings", label: "Settings", Icon: Gear, activePath: "/settings", onClick: () => navigate("/settings") },
       ],

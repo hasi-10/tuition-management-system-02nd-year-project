@@ -14,6 +14,39 @@ const Teacher = require("../models/Teacher/teacher");
 // about Drive beyond this import.
 const googleDriveService = require("../services/googleDriveService");
 
+// Printed-material cover images live here — the same local uploads/ folder
+// and public /uploads/<file> static route teacher profile photos already
+// use. This is deliberately NOT Google Drive: only the digital lesson PDF
+// goes to Drive.
+const UPLOADS_DIR = path.join(__dirname, "..", "uploads");
+
+// Writes an in-memory image buffer to uploads/ and returns the bare
+// filename to store on the record. The name is generated here (timestamp +
+// extension derived from the MIME type), so no part of the client-supplied
+// filename is ever used to build a path — a traversal attempt like
+// "../../server.js" cannot escape the folder.
+const saveCoverImage = (file) => {
+  const extByMime = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
+  const ext = extByMime[file.mimetype] || ".jpg";
+  const fileName = `cover-${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`;
+
+  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  fs.writeFileSync(path.join(UPLOADS_DIR, fileName), file.buffer);
+  return fileName;
+};
+
+// Removes a previously saved cover. Best-effort — a missing file must never
+// block the caller's own update/delete.
+const removeCoverImage = (fileName) => {
+  if (!fileName) return;
+  try {
+    const target = path.join(UPLOADS_DIR, path.basename(fileName));
+    if (fs.existsSync(target)) fs.unlinkSync(target);
+  } catch (err) {
+    console.log("Cover image delete warning (non-fatal):", err.message);
+  }
+};
+
 // Legacy local-disk location — still read from for any record whose
 // storageProvider is "local" (i.e. uploaded before the Google Drive
 // migration, or never migrated). Nothing new is ever written here
@@ -31,11 +64,16 @@ const MATERIALS_DIR = path.join(__dirname, "..", "uploads", "materials");
 // =================================
 const uploadStudyMaterial = async (req, res) => {
   try {
-    if (!req.file) {
+    const { courseId, teacherId, lessonTitle, description, hasPrintedVersion } = req.body;
+
+    const wantsPrinted = hasPrintedVersion === "true" || hasPrintedVersion === true;
+
+    // A digital lesson still requires its PDF. A printed-only material —
+    // listed on the Order Material page as a physical handout — legitimately
+    // has none, so the PDF is only mandatory when this isn't printed-only.
+    if (!req.file && !wantsPrinted) {
       return res.status(400).json({ success: false, message: "A PDF file is required." });
     }
-
-    const { courseId, teacherId, lessonTitle, description, hasPrintedVersion } = req.body;
 
     if (!courseId || !teacherId || !lessonTitle) {
       return res.status(400).json({ success: false, message: "courseId, teacherId and lessonTitle are required." });
@@ -56,23 +94,30 @@ const uploadStudyMaterial = async (req, res) => {
     // path, so path traversal is impossible.
     const materialId = new mongoose.Types.ObjectId();
 
-    let uploaded;
-    try {
-      uploaded = await googleDriveService.uploadFile({
-        buffer: req.file.buffer,
-        originalName: req.file.originalname,
-        mimeType: req.file.mimetype,
-        folderSegments: ["Study Materials", String(teacherId)],
-        recordId: String(materialId),
-        appProperties: { kind: "study-material", teacherId, courseId, materialId },
-      });
-    } catch (driveErr) {
-      console.log("Drive upload error:", driveErr);
-      return res.status(502).json({
-        success: false,
-        message: "Unable to upload the study material to Google Drive. Please try again.",
-      });
+    // The digital PDF still goes to Google Drive, exactly as before — only
+    // present for materials that actually have one.
+    let uploaded = null;
+    if (req.file) {
+      try {
+        uploaded = await googleDriveService.uploadFile({
+          buffer: req.file.buffer,
+          originalName: req.file.originalname,
+          mimeType: req.file.mimetype,
+          folderSegments: ["Study Materials", String(teacherId)],
+          recordId: String(materialId),
+          appProperties: { kind: "study-material", teacherId, courseId, materialId },
+        });
+      } catch (driveErr) {
+        console.log("Drive upload error:", driveErr);
+        return res.status(502).json({
+          success: false,
+          message: "Unable to upload the study material to Google Drive. Please try again.",
+        });
+      }
     }
+
+    // The cover image goes to the LOCAL uploads/ folder — never Drive.
+    const coverImage = req.coverImageFile ? saveCoverImage(req.coverImageFile) : "";
 
     const material = await StudyMaterial.create({
       _id: materialId,
@@ -85,17 +130,19 @@ const uploadStudyMaterial = async (req, res) => {
       description: description || "",
       // Legacy fields kept populated so any code still reading
       // pdfUrl/fileName directly keeps working; driveFileId is the one
-      // actually used to resolve the real file below.
-      pdfUrl: uploaded.fileId,
-      fileName: req.file.originalname,
-      storageProvider: "drive",
-      driveFileId: uploaded.fileId,
-      storageKey: uploaded.logicalPath,
-      storageBucket: uploaded.folderId || "",
-      originalFileName: req.file.originalname,
-      mimeType: req.file.mimetype,
-      fileSize: req.file.size,
-      hasPrintedVersion: hasPrintedVersion === "true" || hasPrintedVersion === true,
+      // actually used to resolve the real file below. All of these stay
+      // empty for a printed-only material, which has no digital file.
+      pdfUrl: uploaded ? uploaded.fileId : "",
+      fileName: req.file ? req.file.originalname : "",
+      storageProvider: uploaded ? "drive" : "local",
+      driveFileId: uploaded ? uploaded.fileId : "",
+      storageKey: uploaded ? uploaded.logicalPath : "",
+      storageBucket: uploaded ? uploaded.folderId || "" : "",
+      originalFileName: req.file ? req.file.originalname : "",
+      mimeType: req.file ? req.file.mimetype : "",
+      fileSize: req.file ? req.file.size : 0,
+      coverImage,
+      hasPrintedVersion: wantsPrinted,
     });
 
     // Notify every actively-enrolled student in this course.
@@ -267,6 +314,15 @@ const updateStudyMaterial = async (req, res) => {
       material.fileSize = req.file.size;
     }
 
+    // Replacing / adding the cover image — written to the local uploads/
+    // folder, never Drive. The old file is only removed once the new one is
+    // safely on disk.
+    if (req.coverImageFile) {
+      const previous = material.coverImage;
+      material.coverImage = saveCoverImage(req.coverImageFile);
+      removeCoverImage(previous);
+    }
+
     await material.save();
     res.json({ success: true, message: "Study material updated successfully", data: material });
   } catch (err) {
@@ -291,6 +347,10 @@ const deleteStudyMaterial = async (req, res) => {
       const filePath = path.join(MATERIALS_DIR, path.basename(material.pdfUrl));
       if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     }
+
+    // The cover image is a separate local file — remove it too, so a
+    // deleted material doesn't leave an orphaned thumbnail behind.
+    removeCoverImage(material.coverImage);
 
     res.json({ success: true, message: "Study material deleted successfully" });
   } catch (err) {
@@ -380,6 +440,11 @@ const resolveAndSendMaterialFile = async (req, res, { inline }) => {
 
 const viewMaterial = (req, res) => resolveAndSendMaterialFile(req, res, { inline: true });
 const downloadMaterial = (req, res) => resolveAndSendMaterialFile(req, res, { inline: false });
+
+// Cover images need no endpoint of their own: they are plain files in
+// uploads/, already served by server.js's existing
+// app.use("/uploads", express.static(...)) — the same way teacher profile
+// photos are. The frontend builds <API_ORIGIN>/uploads/<coverImage>.
 
 // =================================
 // ADMIN OVERVIEW — GET /api/study-materials/admin/overview

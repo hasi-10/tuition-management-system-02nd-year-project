@@ -10,7 +10,7 @@ const Notification = require("../models/Notification");
 const STUDENT_MESSAGES = {
   Approved: (r) => `Your request for a printed copy of "${r.lessonTitle}" was approved.`,
   Rejected: (r) => `Your request for a printed copy of "${r.lessonTitle}" was rejected.${r.rejectionReason ? ` Reason: ${r.rejectionReason}` : ""}`,
-  Dispatched: (r) => `Your printed copy of "${r.lessonTitle}" has been dispatched.`,
+  "In Transit": (r) => `Your printed copy of "${r.lessonTitle}" is on its way.`,
   Delivered: (r) => `Your printed copy of "${r.lessonTitle}" has been delivered.`,
 };
 
@@ -206,11 +206,26 @@ const rejectRequest = async (req, res) => {
 
 // =================================
 // UPDATE DELIVERY STATUS (admin) — PUT /api/material-requests/:id/status
-// Body: { status, trackingNumber? } — status one of Preparing/Dispatched/
-// In Transit/Delivered. This is the same record continuing on as the
-// delivery order — no separate Delivery collection to keep in sync.
+// Body: { status, trackingNumber? } — status one of In Transit/Delivered.
+// This is the same record continuing on as the delivery order — no separate
+// Delivery collection to keep in sync.
+//
+// The delivery pipeline advances one step at a time and never skips or goes
+// backwards. Approving/rejecting is handled by the separate approve/reject
+// endpoints above, so this map only covers the post-approval stages:
+//
+//   Approved   -> In Transit   (admin hands the package to the courier)
+//   In Transit -> Delivered    (courier confirms the student received it)
+//
+// Anything else — Approved -> Delivered, Pending -> In Transit, or any move
+// out of a terminal Delivered/Rejected state — is rejected with a 400.
 // =================================
-const DELIVERY_STAGES = ["Preparing", "Dispatched", "In Transit", "Delivered"];
+const DELIVERY_STAGES = ["In Transit", "Delivered"];
+
+const ALLOWED_TRANSITIONS = {
+  Approved: ["In Transit"],
+  "In Transit": ["Delivered"],
+};
 
 const updateRequestStatus = async (req, res) => {
   try {
@@ -227,8 +242,14 @@ const updateRequestStatus = async (req, res) => {
     if (!request) {
       return res.status(404).json({ success: false, message: "Request not found." });
     }
-    if (request.status !== "Approved" && !DELIVERY_STAGES.includes(request.status)) {
-      return res.status(400).json({ success: false, message: "Request must be approved before its delivery status can be updated." });
+
+    const allowed = ALLOWED_TRANSITIONS[request.status] || [];
+    if (!allowed.includes(status)) {
+      const reason =
+        request.status === "Pending"
+          ? "This request must be approved before its delivery status can be updated."
+          : `A request that is "${request.status}" cannot be changed to "${status}".`;
+      return res.status(400).json({ success: false, message: reason });
     }
 
     request.status = status;
@@ -236,17 +257,19 @@ const updateRequestStatus = async (req, res) => {
     if (status === "Delivered") request.deliveredDate = new Date();
     await request.save();
 
-    if (status === "Dispatched" || status === "Delivered") {
-      await Notification.create({
-        studentId: request.studentId,
-        recipientRole: "student",
-        type: status === "Dispatched" ? "PrintedMaterialDispatched" : "PrintedMaterialDelivered",
-        title: `Printed Material ${status}`,
-        message: STUDENT_MESSAGES[status](request),
-        courseId: request.courseId,
-        materialRequestId: request._id,
-      });
-    }
+    // The student is told when the package leaves and when it arrives. The
+    // "In Transit" notification reuses the existing PrintedMaterialDispatched
+    // type so the Notification model's own enum needs no change (and the
+    // notifications already stored under that type stay valid).
+    await Notification.create({
+      studentId: request.studentId,
+      recipientRole: "student",
+      type: status === "In Transit" ? "PrintedMaterialDispatched" : "PrintedMaterialDelivered",
+      title: `Printed Material ${status === "In Transit" ? "On Its Way" : "Delivered"}`,
+      message: STUDENT_MESSAGES[status](request),
+      courseId: request.courseId,
+      materialRequestId: request._id,
+    });
 
     res.json({ success: true, message: "Delivery status updated", data: request });
   } catch (err) {

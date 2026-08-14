@@ -53,9 +53,13 @@ const studyMaterialSchema = new mongoose.Schema(
     // for new records (mirrors storageKey) for backward compatibility.
     // Which one is actually authoritative for view/download is decided by
     // storageProvider below, not by which of these fields is present.
+    // Optional since printed-only materials exist: a teacher/admin can list
+    // a physical handout on the Order Material page with just a title,
+    // description and cover image, and no digital PDF at all. A material
+    // that DOES have a PDF is unchanged — it still lives in Google Drive.
     pdfUrl: {
       type: String,
-      required: true,
+      default: "",
     },
 
     fileName: {
@@ -111,6 +115,17 @@ const studyMaterialSchema = new mongoose.Schema(
     fileSize: {
       type: Number,
       default: 0,
+    },
+
+    // Optional cover image for the Order Material cards. Deliberately NOT
+    // stored in Google Drive: printed-material artwork uses the same local
+    // uploads/ folder and public /uploads/<file> static route that teacher
+    // profile photos already use. Only the DIGITAL lesson PDF above still
+    // goes to Drive. Holds a bare filename; empty string means "no image",
+    // so materials predating this field fall back to a generated tile.
+    coverImage: {
+      type: String,
+      default: "",
     },
 
     uploadedDate: {

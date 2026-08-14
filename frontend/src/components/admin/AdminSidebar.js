@@ -22,6 +22,7 @@ import {
   MoonStarsFill,
   ChevronLeft,
   ChevronRight,
+  BoxSeam,
 } from "react-bootstrap-icons";
 import logo from "../../assets/image-removebg-preview.png";
 
@@ -76,6 +77,7 @@ function AdminSidebar() {
       items: [
         { key: "payments", label: "Payments", Icon: CreditCardFill, activePath: "/adminpayments", onClick: () => navigate("/adminpayments") },
         { key: "material", label: "Study Materials", Icon: FolderFill, activePath: "/admin-study-materials", onClick: () => navigate("/admin-study-materials") },
+        { key: "order-material", label: "Order Material", Icon: BoxSeam, activePath: "/order-material", onClick: () => navigate("/order-material") },
         { key: "delivery", label: "Delivery Tracking", Icon: Truck, activePath: "/admin-delivery-tracking", onClick: () => navigate("/admin-delivery-tracking") },
         { key: "requests", label: "Request Management", Icon: ChatSquareTextFill, activePath: "/admin-requests", onClick: () => navigate("/admin-requests") },
         { key: "reports", label: "Reports", Icon: FileBarGraphFill, activePath: "/admin-reports", onClick: () => navigate("/admin-reports") },

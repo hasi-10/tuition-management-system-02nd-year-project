@@ -8,8 +8,6 @@ import {
   CheckCircleFill,
   XCircleFill,
   Truck,
-  Send,
-  GearFill,
   Hash,
   Calendar3,
   UpcScan,
@@ -28,22 +26,29 @@ const COLORS = {
   white: "#FFFFFF",
 };
 
-// The real lifecycle a MaterialRequest goes through (backend/models/
-// MaterialRequest.js) — Pending/Approved review, then Preparing onward is
+// The lifecycle a MaterialRequest is shown as going through (backend/models/
+// MaterialRequest.js) — Pending/Approved review, then In transit onward is
 // delivery tracking on that same record (reused, not a second collection).
 // Rejected is a terminal branch, shown separately rather than forced into
 // this linear stepper.
 const STEPS = [
   { key: "Pending", label: "Requested", icon: HourglassSplit, color: "#f59e0b" },
   { key: "Approved", label: "Approved", icon: CheckCircleFill, color: "#0ea5e9" },
-  { key: "Preparing", label: "Preparing", icon: GearFill, color: "#6366f1" },
-  { key: "Dispatched", label: "Dispatched", icon: Send, color: "#4f46e5" },
   { key: "In Transit", label: "In transit", icon: Truck, color: "#8b5cf6" },
   { key: "Delivered", label: "Delivered", icon: CheckCircleFill, color: "#10b981" },
 ];
 
+// Preparing/Dispatched were retired from the delivery UI — the visible
+// pipeline is now Requested -> Approved -> In transit -> Delivered. UI-only:
+// the backend still defines and accepts both stages, so an order saved
+// before this change can still arrive with one of them; mapping it to the
+// nearest surviving stage keeps it rendering sensibly instead of collapsing
+// to step 0. This page is read-only and never writes a status back.
+const RETIRED_STAGES = { Preparing: "In Transit", Dispatched: "In Transit" };
+const displayStatus = (status) => RETIRED_STAGES[status] || status;
+
 const stepIndex = (status) => {
-  const i = STEPS.findIndex((s) => s.key === status);
+  const i = STEPS.findIndex((s) => s.key === displayStatus(status));
   return i === -1 ? 0 : i;
 };
 
@@ -91,14 +96,14 @@ function StudentMaterialTracking() {
   const navyBtn = { background: darkMode ? "rgba(255,255,255,0.12)" : COLORS.navy, color: COLORS.white, border: "none" };
   const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
 
-  const statusTone = (status) => STEPS.find((s) => s.key === status) || STEPS[0];
+  const statusTone = (status) => STEPS.find((s) => s.key === displayStatus(status)) || STEPS[0];
 
   const STATUS_TABS = ["All", ...STEPS.map((s) => s.key), "Rejected"];
-  const filteredOrders = orders.filter((o) => statusTab === "All" || o.status === statusTab);
+  const filteredOrders = orders.filter((o) => statusTab === "All" || displayStatus(o.status) === statusTab);
 
   const statCards = [
     { label: "Pending", value: orders.filter((o) => o.status === "Pending").length, icon: HourglassSplit, color: "#f59e0b" },
-    { label: "In transit", value: orders.filter((o) => o.status === "In Transit" || o.status === "Dispatched").length, icon: Truck, highlight: true },
+    { label: "In transit", value: orders.filter((o) => displayStatus(o.status) === "In Transit").length, icon: Truck, highlight: true },
     { label: "Delivered", value: orders.filter((o) => o.status === "Delivered").length, icon: CheckCircleFill, color: "#10b981" },
     { label: "Rejected", value: orders.filter((o) => o.status === "Rejected").length, icon: XCircleFill, color: "#ef4444" },
   ];

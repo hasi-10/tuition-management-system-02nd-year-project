@@ -21,6 +21,7 @@ import {
   ChevronRight,
   ClipboardDataFill,
   BookHalf,
+  BoxSeam,
 } from "react-bootstrap-icons";
 import logo from "../../assets/image-removebg-preview.png";
 
@@ -72,6 +73,7 @@ function TeacherSidebar() {
     {
       label: "Account",
       items: [
+        { key: "order-material", label: "Order Material", Icon: BoxSeam, activePath: "/order-material", onClick: () => navigate("/order-material") },
         { key: "material", label: "Delivery Tracking", Icon: Folder, activePath: "/teacher-material-tracking", onClick: () => navigate("/teacher-material-tracking") },
         { key: "study-materials", label: "Study Materials", Icon: BookHalf, activePath: "/teacher-study-materials", onClick: () => navigate("/teacher-study-materials") },
         { key: "payments", label: "Payments", Icon: CreditCard, activePath: "/teacher-payment", onClick: () => navigate("/teacher-payment") },

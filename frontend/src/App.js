@@ -23,6 +23,9 @@ import StudentResult from "./pages/StudentResult";
 import StudentQuizResults from "./pages/StudentQuizResults";
 import QuizResultDetails from "./pages/QuizResultDetails";
 import StudentMaterialTracking from "./pages/StudentMaterialTracking";
+// One Order Material page, shared by all three roles — it renders the
+// sidebar/top bar and the actions appropriate to the logged-in role.
+import OrderMaterial from "./pages/OrderMaterial";
 import OLTeachers from "./pages/OLTeachers";
 import ALTeachers from "./pages/ALTeachers";
 import TeacherProfile from "./pages/TeacherProfile";
@@ -277,6 +280,14 @@ function App() {
   element={
     <ProtectedRoute allowedRoles={["student"]}>
       <QuizResultDetails />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/order-material"
+  element={
+    <ProtectedRoute allowedRoles={["student", "teacher", "admin"]}>
+      <OrderMaterial />
     </ProtectedRoute>
   }
 />
