@@ -13,7 +13,7 @@ import {
 
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
-import API from "../../services/api";
+import API, { API_ORIGIN, openProtectedFile } from "../../services/api";
 
 // Brand palette — only these four colors, matching every other Admin page.
 const COLORS = {
@@ -98,19 +98,10 @@ function AdminStudyMaterials() {
   // (attachUserIfPresent), so those keep using plain links below.
   const openSubmission = async (row, mode) => {
     try {
-      const res = await API.get(`/student-submissions/${row.id}/${mode}`, { responseType: "blob" });
-      const blobUrl = URL.createObjectURL(res.data);
-      if (mode === "view") {
-        window.open(blobUrl, "_blank");
-      } else {
-        const a = document.createElement("a");
-        a.href = blobUrl;
-        a.download = row.fileName || "submission.pdf";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      await openProtectedFile(API, `/student-submissions/${row.id}/${mode}`, {
+        download: mode !== "view",
+        fileName: row.fileName || "submission.pdf",
+      });
     } catch (err) {
       console.log(err);
       alert(`Failed to ${mode} this submission.`);
@@ -355,11 +346,11 @@ function AdminStudyMaterials() {
                                 <div className="d-flex align-items-center gap-2">
                                   {r.kind === "material" ? (
                                     <>
-                                      <a title="View" href={`http://localhost:5000/api/study-materials/${r.id}/view`} target="_blank" rel="noreferrer"
+                                      <a title="View" href={`${API_ORIGIN}/api/study-materials/${r.id}/view`} target="_blank" rel="noreferrer"
                                         className="d-flex align-items-center justify-content-center rounded-circle border-0" style={{ width: 30, height: 30, background: "#0ea5e91f", color: "#0ea5e9" }}>
                                         <EyeFill size={12} />
                                       </a>
-                                      <a title="Download" href={`http://localhost:5000/api/study-materials/${r.id}/download`}
+                                      <a title="Download" href={`${API_ORIGIN}/api/study-materials/${r.id}/download`}
                                         className="d-flex align-items-center justify-content-center rounded-circle border-0" style={{ width: 30, height: 30, background: "#10b9811f", color: "#10b981" }}>
                                         <Download size={12} />
                                       </a>

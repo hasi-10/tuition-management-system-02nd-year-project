@@ -19,7 +19,7 @@ import {
 
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
-import API from "../../services/api";
+import API, { API_ORIGIN, openProtectedFile } from "../../services/api";
 import { getPaymentStatusBadge } from "../../utils/paymentStatus";
 
 // Brand palette — only these four colors are used anywhere in this file.
@@ -92,15 +92,10 @@ function StudyMaterialDetails() {
   // the browser as a Blob, since a plain <a href> can't attach headers.
   const downloadSubmission = async (submission) => {
     try {
-      const res = await API.get(`/student-submissions/${submission._id}/download`, { responseType: "blob" });
-      const blobUrl = URL.createObjectURL(res.data);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = submission.fileName || "submission.pdf";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(blobUrl);
+      await openProtectedFile(API, `/student-submissions/${submission._id}/download`, {
+        download: true,
+        fileName: submission.fileName || "submission.pdf",
+      });
     } catch (err) {
       console.log(err);
       alert("Failed to download this submission.");
@@ -272,7 +267,7 @@ function StudyMaterialDetails() {
                               <div className="d-flex align-items-center gap-2">
                                 <a
                                   className="btn btn-sm rounded-pill fw-bold border-0 d-flex align-items-center gap-1"
-                                  href={`http://localhost:5000/api/study-materials/${m._id}/download`}
+                                  href={`${API_ORIGIN}/api/study-materials/${m._id}/download`}
                                   style={{ background: config.color, color: COLORS.white, fontSize: "11.5px", padding: "7px 16px" }}
                                 >
                                   <Download size={12} /> Download

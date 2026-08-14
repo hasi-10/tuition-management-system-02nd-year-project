@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const mongoose = require("mongoose");
 
 const StudentMaterialSubmission = require("../models/StudentMaterialSubmission");
 const StudyMaterial = require("../models/StudyMaterial");
@@ -8,19 +9,25 @@ const Teacher = require("../models/Teacher/teacher");
 const Enrollment = require("../models/Enrollment/enrollment");
 const StudentProfile = require("../models/StudentProfile");
 const User = require("../models/User");
+// The exact same shared Drive service the Teacher study-material
+// controller uses — one implementation serves both upload flows and both
+// download flows.
+const googleDriveService = require("../services/googleDriveService");
 
-// Same physical folder materialUpload.js (and StudyMaterial's own PDFs)
-// already write to — reusing the existing file-storage approach exactly,
-// not introducing a second one. Filenames are timestamp-prefixed by the
-// shared multer config, so collisions between a teacher's lesson PDF and
-// a student's handwritten PDF are not a realistic concern.
+// Legacy local-disk location — same folder StudyMaterial's own pre-migration
+// PDFs used, kept only as a fallback for records uploaded before the
+// Google Drive migration. Nothing new is written here anymore;
+// materialUpload.js now keeps files in memory only.
 const FILES_DIR = path.join(__dirname, "..", "uploads", "materials");
 
 // =================================
 // UPLOAD HANDWRITTEN SUBMISSION (student) — POST /api/student-submissions
 // Identity comes ONLY from the verified JWT (req.user.id) — never from
 // anything in the request body, per the "do not trust a studentId sent
-// from the frontend" requirement.
+// from the frontend" requirement. The file itself now goes straight to
+// Google Drive through the same shared googleDriveService the teacher
+// upload uses — req.file.buffer (from materialUpload's memoryStorage) is
+// never written to local disk.
 // =================================
 const uploadSubmission = async (req, res) => {
   try {
@@ -59,7 +66,30 @@ const uploadSubmission = async (req, res) => {
     ]);
     const studentName = profile?.fullName || user?.name || "";
 
+    // Pre-generate the id so the uploaded file can be named after the
+    // record it belongs to — mirrors exactly what the teacher upload does.
+    const submissionId = new mongoose.Types.ObjectId();
+
+    let uploaded;
+    try {
+      uploaded = await googleDriveService.uploadFile({
+        buffer: req.file.buffer,
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        folderSegments: ["Student Submissions", String(studentId)],
+        recordId: String(submissionId),
+        appProperties: { kind: "student-submission", studentId, courseId, studyMaterialId, submissionId },
+      });
+    } catch (driveErr) {
+      console.log("Drive upload error:", driveErr);
+      return res.status(502).json({
+        success: false,
+        message: "Unable to upload your submission to Google Drive. Please try again.",
+      });
+    }
+
     const submission = await StudentMaterialSubmission.create({
+      _id: submissionId,
       studentId,
       studentName,
       courseId,
@@ -69,14 +99,23 @@ const uploadSubmission = async (req, res) => {
       subject: course.subject,
       grade: course.grade,
       classType: course.classType || null,
-      fileUrl: req.file.filename,
+      // Legacy fields kept populated so any code still reading
+      // fileUrl/fileName directly keeps working.
+      fileUrl: uploaded.fileId,
       fileName: req.file.originalname,
+      storageProvider: "drive",
+      driveFileId: uploaded.fileId,
+      storageKey: uploaded.logicalPath,
+      storageBucket: uploaded.folderId || "",
+      originalFileName: req.file.originalname,
+      mimeType: req.file.mimetype,
+      fileSize: req.file.size,
     });
 
     res.status(201).json({ success: true, message: "Submission uploaded successfully", data: submission });
   } catch (err) {
     console.log(err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: "Unable to upload your submission. Please try again." });
   }
 };
 
@@ -132,7 +171,7 @@ const getAllSubmissions = async (req, res) => {
 const loadSubmissionForRole = async (req, res) => {
   const submission = await StudentMaterialSubmission.findById(req.params.id);
   if (!submission) {
-    res.status(404).json({ success: false, message: "Submission not found." });
+    res.status(404).json({ success: false, message: "Submission could not be found." });
     return null;
   }
 
@@ -154,49 +193,75 @@ const loadSubmissionForRole = async (req, res) => {
 };
 
 // =================================
-// VIEW SUBMISSION (inline) — GET /api/student-submissions/:id/view
+// VIEW / DOWNLOAD — shared resolver
+// GET /api/student-submissions/:id/view    (inline)
+// GET /api/student-submissions/:id/download (attachment)
+// Serves all three audiences off one code path — a student fetching their
+// own submission, a teacher fetching one from their own class, and an
+// admin fetching any. loadSubmissionForRole above has already enforced
+// which of those the caller is allowed to be.
+//
+// Same drive-vs-local resolution as StudyMaterialController, using the same
+// shared service: a "drive" record is streamed back through this backend
+// (Drive has no signed URLs, and sharing files link-publicly would defeat
+// the ownership checks above); a pre-migration "local" record falls back to
+// the original disk-streaming behavior.
 // =================================
-const viewSubmission = async (req, res) => {
+const resolveAndSendSubmissionFile = async (req, res, { inline }) => {
   try {
     const submission = await loadSubmissionForRole(req, res);
     if (!submission) return;
 
-    const filePath = path.join(FILES_DIR, submission.fileUrl);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ success: false, message: "File missing on server." });
+    const displayName = submission.fileName || submission.originalFileName || `${submission.materialTitle || "submission"}.pdf`;
+    const contentDisposition = inline
+      ? "inline"
+      : `attachment; filename="${displayName.replace(/"/g, "")}"`;
+
+    if (submission.storageProvider === "drive" && submission.driveFileId) {
+      let file;
+      try {
+        file = await googleDriveService.downloadFile(submission.driveFileId);
+      } catch (driveErr) {
+        console.log("Drive download error:", driveErr);
+        return res.status(502).json({
+          success: false,
+          message: "Unable to download this submission. Please try again.",
+        });
+      }
+
+      if (!file) {
+        return res.status(404).json({ success: false, message: "This submission's file is no longer available." });
+      }
+
+      res.setHeader("Content-Type", submission.mimeType || file.meta.mimeType || "application/pdf");
+      res.setHeader("Content-Disposition", contentDisposition);
+      if (file.meta.size) res.setHeader("Content-Length", file.meta.size);
+
+      file.stream.on("error", (streamErr) => {
+        console.log("Drive stream error:", streamErr);
+        res.destroy();
+      });
+
+      return file.stream.pipe(res);
     }
 
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", "inline");
+    // Legacy local-disk fallback.
+    const filePath = path.join(FILES_DIR, path.basename(submission.fileUrl || ""));
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, message: "This submission's file is no longer available." });
+    }
+
+    res.setHeader("Content-Type", submission.mimeType || "application/pdf");
+    res.setHeader("Content-Disposition", contentDisposition);
     fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     console.log(err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: "Unable to download this submission. Please try again." });
   }
 };
 
-// =================================
-// DOWNLOAD SUBMISSION — GET /api/student-submissions/:id/download
-// =================================
-const downloadSubmission = async (req, res) => {
-  try {
-    const submission = await loadSubmissionForRole(req, res);
-    if (!submission) return;
-
-    const filePath = path.join(FILES_DIR, submission.fileUrl);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ success: false, message: "File missing on server." });
-    }
-
-    const downloadName = submission.fileName || `${submission.materialTitle || "submission"}.pdf`;
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${downloadName.replace(/"/g, "")}"`);
-    fs.createReadStream(filePath).pipe(res);
-  } catch (err) {
-    console.log(err);
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
+const viewSubmission = (req, res) => resolveAndSendSubmissionFile(req, res, { inline: true });
+const downloadSubmission = (req, res) => resolveAndSendSubmissionFile(req, res, { inline: false });
 
 // =================================
 // DELETE SUBMISSION (admin only) — DELETE /api/student-submissions/:id
@@ -208,16 +273,20 @@ const deleteSubmission = async (req, res) => {
   try {
     const submission = await StudentMaterialSubmission.findByIdAndDelete(req.params.id);
     if (!submission) {
-      return res.status(404).json({ success: false, message: "Submission not found." });
+      return res.status(404).json({ success: false, message: "Submission could not be found." });
     }
 
-    const filePath = path.join(FILES_DIR, submission.fileUrl);
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    if (submission.storageProvider === "drive" && submission.driveFileId) {
+      await googleDriveService.deleteFile(submission.driveFileId);
+    } else if (submission.fileUrl) {
+      const filePath = path.join(FILES_DIR, path.basename(submission.fileUrl));
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    }
 
     res.json({ success: true, message: "Submission deleted successfully" });
   } catch (err) {
     console.log(err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: "Unable to delete this submission. Please try again." });
   }
 };
 

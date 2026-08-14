@@ -9,6 +9,23 @@ node_modules
 /coverage
 
 .env
+# .env.example is the committed template — it holds no real secrets.
+!.env.example
+
+# Google Cloud service-account keys. These grant write access to the storage
+# bucket and must NEVER reach GitHub. Keep the real key file outside the repo
+# entirely; these patterns are a second line of defence.
+*.json.key
+gcp-key*.json
+service-account*.json
+*-service-account.json
+**/credentials/*.json
+
+# Locally uploaded PDFs. Study Materials / Student Submissions now live in
+# Google Cloud Storage; anything still under backend/uploads is either a
+# pre-migration leftover or a legacy non-material upload, and is machine-
+# specific by definition — it does not belong in version control.
+backend/uploads/materials/
 
 # production
 /build

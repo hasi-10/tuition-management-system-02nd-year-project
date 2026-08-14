@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
 import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
-import API from "../../services/api";
+import API, { API_ORIGIN, openProtectedFile } from "../../services/api";
 
 import {
   ArrowLeft,
@@ -124,15 +124,10 @@ function TeacherStudyMaterials() {
   // handed to the browser as a Blob instead.
   const downloadSubmission = async (submission) => {
     try {
-      const res = await API.get(`/student-submissions/${submission._id}/download`, { responseType: "blob" });
-      const blobUrl = URL.createObjectURL(res.data);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = submission.fileName || "submission.pdf";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(blobUrl);
+      await openProtectedFile(API, `/student-submissions/${submission._id}/download`, {
+        download: true,
+        fileName: submission.fileName || "submission.pdf",
+      });
     } catch (err) {
       console.log(err);
       alert("Failed to download this submission.");
@@ -220,14 +215,19 @@ function TeacherStudyMaterials() {
     setSaving(true);
     setError("");
     try {
+      // No explicit Content-Type here on purpose: manually setting
+      // "multipart/form-data" on a real browser FormData body makes axios
+      // send that literal header without the required boundary= parameter,
+      // which silently breaks file parsing server-side (fields/filename
+      // still come through, but the actual file bytes are lost). Letting
+      // the browser set Content-Type itself is the only way the boundary
+      // is generated correctly. This was the root cause of materials
+      // saving a database record but showing "File missing on server" on
+      // download.
       if (editingId) {
-        await API.put(`/study-materials/${editingId}`, form, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
+        await API.put(`/study-materials/${editingId}`, form);
       } else {
-        await API.post("/study-materials", form, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
+        await API.post("/study-materials", form);
       }
       resetForm();
       loadMaterials();
@@ -505,7 +505,7 @@ function TeacherStudyMaterials() {
                         </button>
                         <a
                           title="Download"
-                          href={`http://localhost:5000/api/study-materials/${m._id}/download`}
+                          href={`${API_ORIGIN}/api/study-materials/${m._id}/download`}
                           style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${t.borderStrong}`, background: t.surface, color: t.text, display: "grid", placeItems: "center" }}
                         >
                           <Download size={13} />

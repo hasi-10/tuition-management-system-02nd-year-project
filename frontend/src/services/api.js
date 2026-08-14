@@ -1,8 +1,42 @@
 import axios from "axios";
 
+// Where the backend lives. Defaults to the local dev server, so nothing
+// changes for local development — but a deployed frontend can now point at
+// the real backend by setting REACT_APP_API_URL at build time instead of
+// having "http://localhost:5000" baked in (which resolves to the *viewer's*
+// own machine, not the server, and is why Study Material downloads failed
+// from any computer other than the one that ran the backend).
+export const API_ORIGIN = (process.env.REACT_APP_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+
 const API = axios.create({
-  baseURL: "http://localhost:5000/api",
+  baseURL: `${API_ORIGIN}/api`,
 });
+
+// Fetches a protected file route (Student Submission view/download) and
+// hands the file to the browser. Kept here, once, because three different
+// pages need it: these routes require a Bearer token, and a plain <a href>
+// cannot attach one — so the request must go through this JWT-attaching
+// axios instance and the resulting bytes handed over as a Blob.
+//
+// The backend streams the PDF itself (whether it came from Google Drive or,
+// for a not-yet-migrated record, local disk), so there is exactly one
+// response shape to handle here.
+export async function openProtectedFile(api, path, { download = true, fileName } = {}) {
+  const res = await api.get(path, { responseType: "blob" });
+
+  const blobUrl = URL.createObjectURL(res.data);
+  if (download) {
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = fileName || "file.pdf";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } else {
+    window.open(blobUrl, "_blank");
+  }
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+}
 
 // Attaches the JWT already stored at login (Login.js) to every request
 // this shared instance makes. Existing routes never read this header

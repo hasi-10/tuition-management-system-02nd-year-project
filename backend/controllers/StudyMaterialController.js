@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const mongoose = require("mongoose");
 
 const StudyMaterial = require("../models/StudyMaterial");
 const MaterialRequest = require("../models/MaterialRequest");
@@ -8,14 +9,25 @@ const ClassSession = require("../models/ClassSession");
 const Enrollment = require("../models/Enrollment/enrollment");
 const Notification = require("../models/Notification");
 const Teacher = require("../models/Teacher/teacher");
+// The one shared Google Drive service — the Student submission controller
+// imports these exact same functions. Neither controller knows anything
+// about Drive beyond this import.
+const googleDriveService = require("../services/googleDriveService");
 
+// Legacy local-disk location — still read from for any record whose
+// storageProvider is "local" (i.e. uploaded before the Google Drive
+// migration, or never migrated). Nothing new is ever written here
+// anymore; materialUpload.js now keeps files in memory only.
 const MATERIALS_DIR = path.join(__dirname, "..", "uploads", "materials");
 
 // =================================
 // UPLOAD STUDY MATERIAL (teacher) — POST /api/study-materials
 // One uploaded PDF is the single source of truth for both the soft copy
 // and (when hasPrintedVersion is true) the printed copy a student can
-// later request; no second file is ever uploaded for printing.
+// later request; no second file is ever uploaded for printing. The file
+// itself now goes straight to Google Drive via the shared
+// googleDriveService — req.file.buffer (from materialUpload's
+// memoryStorage) is never written to local disk.
 // =================================
 const uploadStudyMaterial = async (req, res) => {
   try {
@@ -37,7 +49,33 @@ const uploadStudyMaterial = async (req, res) => {
       return res.status(404).json({ success: false, message: "Course not found." });
     }
 
+    // Pre-generate the Mongo _id so the uploaded file can be named after
+    // the record it belongs to, making it traceable from the Drive UI
+    // alone. safeFileName() (inside the service) strips the original name
+    // down to a safe basename; no part of user input ever becomes a folder
+    // path, so path traversal is impossible.
+    const materialId = new mongoose.Types.ObjectId();
+
+    let uploaded;
+    try {
+      uploaded = await googleDriveService.uploadFile({
+        buffer: req.file.buffer,
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        folderSegments: ["Study Materials", String(teacherId)],
+        recordId: String(materialId),
+        appProperties: { kind: "study-material", teacherId, courseId, materialId },
+      });
+    } catch (driveErr) {
+      console.log("Drive upload error:", driveErr);
+      return res.status(502).json({
+        success: false,
+        message: "Unable to upload the study material to Google Drive. Please try again.",
+      });
+    }
+
     const material = await StudyMaterial.create({
+      _id: materialId,
       courseId,
       teacherId,
       subject: course.subject,
@@ -45,8 +83,18 @@ const uploadStudyMaterial = async (req, res) => {
       classType: course.classType || null,
       lessonTitle,
       description: description || "",
-      pdfUrl: req.file.filename,
+      // Legacy fields kept populated so any code still reading
+      // pdfUrl/fileName directly keeps working; driveFileId is the one
+      // actually used to resolve the real file below.
+      pdfUrl: uploaded.fileId,
       fileName: req.file.originalname,
+      storageProvider: "drive",
+      driveFileId: uploaded.fileId,
+      storageKey: uploaded.logicalPath,
+      storageBucket: uploaded.folderId || "",
+      originalFileName: req.file.originalname,
+      mimeType: req.file.mimetype,
+      fileSize: req.file.size,
       hasPrintedVersion: hasPrintedVersion === "true" || hasPrintedVersion === true,
     });
 
@@ -69,7 +117,7 @@ const uploadStudyMaterial = async (req, res) => {
     res.status(201).json({ success: true, message: "Study material uploaded successfully", data: material });
   } catch (err) {
     console.log(err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: "Unable to upload the study material. Please try again." });
   }
 };
 
@@ -144,7 +192,7 @@ const getMaterialById = async (req, res) => {
   try {
     const material = await StudyMaterial.findById(req.params.id);
     if (!material) {
-      return res.status(404).json({ success: false, message: "Study material not found." });
+      return res.status(404).json({ success: false, message: "Study material could not be found." });
     }
     res.json({ success: true, data: material });
   } catch (err) {
@@ -162,7 +210,7 @@ const updateStudyMaterial = async (req, res) => {
   try {
     const material = await StudyMaterial.findById(req.params.id);
     if (!material) {
-      return res.status(404).json({ success: false, message: "Study material not found." });
+      return res.status(404).json({ success: false, message: "Study material could not be found." });
     }
 
     const { lessonTitle, description, hasPrintedVersion } = req.body;
@@ -173,19 +221,57 @@ const updateStudyMaterial = async (req, res) => {
     }
 
     if (req.file) {
-      // Replacing the PDF — remove the old file from disk so uploads/
-      // doesn't accumulate orphaned copies.
-      const oldPath = path.join(MATERIALS_DIR, material.pdfUrl);
-      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-      material.pdfUrl = req.file.filename;
+      // Replacing the PDF — upload the new file to Drive first, and only
+      // remove whatever the old file was (a Drive file, or — for a
+      // pre-migration record — a local file) once the new one is safely
+      // stored, so a failed upload never leaves the material with no file
+      // at all.
+      let uploaded;
+      try {
+        uploaded = await googleDriveService.uploadFile({
+          buffer: req.file.buffer,
+          originalName: req.file.originalname,
+          mimeType: req.file.mimetype,
+          folderSegments: ["Study Materials", String(material.teacherId)],
+          recordId: String(material._id),
+          appProperties: {
+            kind: "study-material",
+            teacherId: material.teacherId,
+            courseId: material.courseId,
+            materialId: material._id,
+          },
+        });
+      } catch (driveErr) {
+        console.log("Drive upload error:", driveErr);
+        return res.status(502).json({
+          success: false,
+          message: "Unable to upload the replacement file to Google Drive. Please try again.",
+        });
+      }
+
+      if (material.storageProvider === "drive" && material.driveFileId) {
+        await googleDriveService.deleteFile(material.driveFileId);
+      } else if (material.pdfUrl) {
+        const oldPath = path.join(MATERIALS_DIR, path.basename(material.pdfUrl));
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+
+      material.pdfUrl = uploaded.fileId;
       material.fileName = req.file.originalname;
+      material.storageProvider = "drive";
+      material.driveFileId = uploaded.fileId;
+      material.storageKey = uploaded.logicalPath;
+      material.storageBucket = uploaded.folderId || "";
+      material.originalFileName = req.file.originalname;
+      material.mimeType = req.file.mimetype;
+      material.fileSize = req.file.size;
     }
 
     await material.save();
     res.json({ success: true, message: "Study material updated successfully", data: material });
   } catch (err) {
     console.log(err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: "Unable to update the study material. Please try again." });
   }
 };
 
@@ -196,69 +282,104 @@ const deleteStudyMaterial = async (req, res) => {
   try {
     const material = await StudyMaterial.findByIdAndDelete(req.params.id);
     if (!material) {
-      return res.status(404).json({ success: false, message: "Study material not found." });
+      return res.status(404).json({ success: false, message: "Study material could not be found." });
     }
 
-    const filePath = path.join(MATERIALS_DIR, material.pdfUrl);
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    if (material.storageProvider === "drive" && material.driveFileId) {
+      await googleDriveService.deleteFile(material.driveFileId);
+    } else if (material.pdfUrl) {
+      const filePath = path.join(MATERIALS_DIR, path.basename(material.pdfUrl));
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    }
 
     res.json({ success: true, message: "Study material deleted successfully" });
   } catch (err) {
     console.log(err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: "Unable to delete the study material. Please try again." });
   }
 };
 
 // =================================
-// VIEW PDF (student, gated) — GET /api/study-materials/:id/view?studentId=...
-// requireActiveCourseAccess already ran (its resolver looks the material
-// up to find courseId) — this just streams the file.
+// VIEW / DOWNLOAD — shared resolver
+// GET /api/study-materials/:id/view    (inline)
+// GET /api/study-materials/:id/download (attachment)
+// Serves BOTH audiences off one code path: a student downloading a lesson
+// PDF and a teacher/admin downloading the same PDF hit this same resolver.
+// Authorization has already happened before this runs —
+// requireActiveCourseAccess gates a student caller on active payment for
+// that specific course, while a teacher/admin passes through it untouched —
+// so this only resolves and serves the actual file.
+//
+// For a "drive" record the bytes are streamed back through this backend
+// rather than redirecting the browser to Google. That is deliberate: Drive
+// has no signed-URL equivalent, and the alternative (sharing the file as
+// "anyone with the link") would make every PDF publicly readable to anyone
+// who ever saw a URL. Streaming keeps each file private to the app account
+// and keeps every download behind the authorization checks above.
+//
+// For a pre-migration "local" record, the original disk-streaming behavior
+// is kept as a fallback until it's migrated.
 // =================================
-const viewMaterial = async (req, res) => {
+const resolveAndSendMaterialFile = async (req, res, { inline }) => {
   try {
     const material = await StudyMaterial.findById(req.params.id);
     if (!material) {
-      return res.status(404).json({ success: false, message: "Study material not found." });
+      return res.status(404).json({ success: false, message: "Study material could not be found." });
     }
 
-    const filePath = path.join(MATERIALS_DIR, material.pdfUrl);
+    const displayName = material.fileName || material.originalFileName || `${material.lessonTitle}.pdf`;
+    const contentDisposition = inline
+      ? "inline"
+      : `attachment; filename="${displayName.replace(/"/g, "")}"`;
+
+    if (material.storageProvider === "drive" && material.driveFileId) {
+      let file;
+      try {
+        file = await googleDriveService.downloadFile(material.driveFileId);
+      } catch (driveErr) {
+        console.log("Drive download error:", driveErr);
+        return res.status(502).json({
+          success: false,
+          message: "Unable to download the study material. Please try again.",
+        });
+      }
+
+      if (!file) {
+        return res.status(404).json({ success: false, message: "Study material file is no longer available." });
+      }
+
+      res.setHeader("Content-Type", material.mimeType || file.meta.mimeType || "application/pdf");
+      res.setHeader("Content-Disposition", contentDisposition);
+      if (file.meta.size) res.setHeader("Content-Length", file.meta.size);
+
+      // A failure part-way through the stream can't be turned into a JSON
+      // error — headers are already sent — so just close the response
+      // rather than leaving the browser hanging on a half-finished file.
+      file.stream.on("error", (streamErr) => {
+        console.log("Drive stream error:", streamErr);
+        res.destroy();
+      });
+
+      return file.stream.pipe(res);
+    }
+
+    // Legacy local-disk fallback.
+    const filePath = path.join(MATERIALS_DIR, path.basename(material.pdfUrl || ""));
     if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ success: false, message: "File missing on server." });
+      return res.status(404).json({ success: false, message: "Study material file is no longer available." });
     }
 
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", "inline");
+    res.setHeader("Content-Type", material.mimeType || "application/pdf");
+    res.setHeader("Content-Disposition", contentDisposition);
     fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     console.log(err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: "Unable to download the study material. Please try again." });
   }
 };
 
-// =================================
-// DOWNLOAD PDF (student, gated) — GET /api/study-materials/:id/download?studentId=...
-// =================================
-const downloadMaterial = async (req, res) => {
-  try {
-    const material = await StudyMaterial.findById(req.params.id);
-    if (!material) {
-      return res.status(404).json({ success: false, message: "Study material not found." });
-    }
-
-    const filePath = path.join(MATERIALS_DIR, material.pdfUrl);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ success: false, message: "File missing on server." });
-    }
-
-    const downloadName = material.fileName || `${material.lessonTitle}.pdf`;
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${downloadName.replace(/"/g, "")}"`);
-    fs.createReadStream(filePath).pipe(res);
-  } catch (err) {
-    console.log(err);
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
+const viewMaterial = (req, res) => resolveAndSendMaterialFile(req, res, { inline: true });
+const downloadMaterial = (req, res) => resolveAndSendMaterialFile(req, res, { inline: false });
 
 // =================================
 // ADMIN OVERVIEW — GET /api/study-materials/admin/overview

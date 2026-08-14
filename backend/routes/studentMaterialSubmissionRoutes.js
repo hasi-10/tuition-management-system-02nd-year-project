@@ -20,8 +20,11 @@ const {
 // Every route here requires a real JWT; nothing trusts a client-supplied
 // studentId/teacherId/role.
 
-// Student uploads their own submission.
-router.post("/", requireAuth, requireRole("student"), materialUpload.single("pdf"), uploadSubmission);
+// Student uploads their own submission. handlePdfUpload wraps multer so a
+// rejected file (not a PDF / over 25MB) comes back as clean JSON instead of
+// Express's default HTML error page — same wrapper the Study Materials
+// upload route already uses.
+router.post("/", requireAuth, requireRole("student"), materialUpload.handlePdfUpload("pdf"), uploadSubmission);
 
 // Student's own submission history.
 router.get("/my", requireAuth, requireRole("student"), getMySubmissions);

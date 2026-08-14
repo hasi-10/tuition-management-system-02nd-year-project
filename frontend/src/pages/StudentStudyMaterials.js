@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import StudentSidebar from "../components/StudentSlidebar";
 import StudentTopBar from "../components/StudentTopBar";
-import API from "../services/api";
+import API, { API_ORIGIN, openProtectedFile } from "../services/api";
 import {
   BookHalf,
   FileEarmarkPdfFill,
@@ -248,9 +248,14 @@ function StudentStudyMaterials() {
     setUploading(true);
     setUploadError("");
     try {
-      await API.post("/student-submissions", form, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
+      // No explicit Content-Type here on purpose: manually setting
+      // "multipart/form-data" on a real browser FormData body makes axios
+      // send that literal header without the required boundary= parameter,
+      // which silently breaks file parsing server-side (fields/filename
+      // still come through, but the actual file bytes are lost). Letting
+      // the browser set Content-Type itself is the only way the boundary
+      // is generated correctly.
+      await API.post("/student-submissions", form);
       setUploadCourseId("");
       setUploadMaterialId("");
       setUploadFile(null);
@@ -264,19 +269,16 @@ function StudentStudyMaterials() {
   };
 
   // /student-submissions/:id/download requires a real Bearer token
-  // (requireAuth) — fetched through the shared API instance and handed
-  // to the browser as a Blob, since a plain <a href> can't attach headers.
+  // (requireAuth), which a plain <a href> can't attach — so the request
+  // goes through the shared, JWT-attaching API instance. openProtectedFile
+  // handles both a cloud-stored file (signed URL) and a pre-migration
+  // local one (raw bytes); see services/api.js.
   const downloadMySubmission = async (submission) => {
     try {
-      const res = await API.get(`/student-submissions/${submission._id}/download`, { responseType: "blob" });
-      const blobUrl = URL.createObjectURL(res.data);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = submission.fileName || "submission.pdf";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(blobUrl);
+      await openProtectedFile(API, `/student-submissions/${submission._id}/download`, {
+        download: true,
+        fileName: submission.fileName || "submission.pdf",
+      });
     } catch (err) {
       console.log(err);
       alert("Failed to download this submission.");
@@ -505,7 +507,7 @@ function StudentStudyMaterials() {
                             <a
                               className="sm-btn fw-bold border-0 d-flex align-items-center justify-content-center gap-2 text-decoration-none mt-auto"
                               style={{ background: COLORS.navy, color: COLORS.white, fontSize: 12.5, padding: "11px", borderRadius: 12, boxShadow: "0 6px 14px rgba(0,24,69,.18)" }}
-                              href={`http://localhost:5000/api/study-materials/${m._id}/download?studentId=${localStorage.getItem("userId")}`}
+                              href={`${API_ORIGIN}/api/study-materials/${m._id}/download?studentId=${localStorage.getItem("userId")}`}
                             >
                               <Download size={13} /> Download
                             </a>

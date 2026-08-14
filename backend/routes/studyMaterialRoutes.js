@@ -30,8 +30,9 @@ const {
 } = require("../controllers/StudyMaterialController");
 
 // Upload a study material (teacher) — one PDF, used for both soft copy
-// and (optionally) printed copy.
-router.post("/", materialUpload.single("pdf"), uploadStudyMaterial);
+// and (optionally) printed copy. handlePdfUpload wraps multer so a
+// rejected file (wrong type/too large) returns clean JSON.
+router.post("/", materialUpload.handlePdfUpload("pdf"), uploadStudyMaterial);
 
 // Admin: per-course material/recording/printed-request counts.
 router.get("/admin/overview", getAdminOverview);
@@ -90,7 +91,7 @@ router.get("/", requireAuth, requireRole("admin"), getAllMaterials);
 // Generic by-id — kept after the more specific routes above.
 router.get("/:id", getMaterialById);
 
-router.put("/:id", materialUpload.single("pdf"), updateStudyMaterial);
+router.put("/:id", materialUpload.handlePdfUpload("pdf"), updateStudyMaterial);
 router.delete("/:id", deleteStudyMaterial);
 
 module.exports = router;

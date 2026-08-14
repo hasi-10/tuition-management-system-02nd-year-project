@@ -60,6 +60,9 @@ const studentMaterialSubmissionSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Legacy local-disk pointer — see StudyMaterial.js for the same
+    // storageProvider convention; defaults keep every existing document
+    // behaving exactly as it did before this migration.
     fileUrl: {
       type: String,
       required: true,
@@ -68,6 +71,45 @@ const studentMaterialSubmissionSchema = new mongoose.Schema(
     fileName: {
       type: String,
       default: "",
+    },
+
+    storageProvider: {
+      type: String,
+      enum: ["local", "drive"],
+      default: "local",
+    },
+
+    // The Google Drive file ID — see StudyMaterial.js for the full
+    // explanation of these four fields; a student submission is stored
+    // exactly the same way a teacher's study material is.
+    driveFileId: {
+      type: String,
+      default: "",
+    },
+
+    storageKey: {
+      type: String,
+      default: "",
+    },
+
+    storageBucket: {
+      type: String,
+      default: "",
+    },
+
+    originalFileName: {
+      type: String,
+      default: "",
+    },
+
+    mimeType: {
+      type: String,
+      default: "application/pdf",
+    },
+
+    fileSize: {
+      type: Number,
+      default: 0,
     },
 
     // Room to grow (e.g. "Reviewed") without a schema change — every
