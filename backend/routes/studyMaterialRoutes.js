@@ -29,11 +29,21 @@ const {
   getAdminOverview,
 } = require("../controllers/StudyMaterialController");
 
-// Upload a study material (teacher) — one PDF, used for both soft copy
+// Who may create/modify a study material. Both roles legitimately manage
+// lessons — a teacher for their own classes, an admin for any class — and
+// this is what authorises the Admin upload form. It also closes a real gap:
+// these three write routes previously had NO authentication at all, so
+// anyone who could reach the API could upload, edit or delete a material
+// while claiming any teacherId. Every existing caller (Teacher Study
+// Materials, Order Material, Admin Study Materials) already goes through
+// the JWT-attaching API instance, so nothing that worked before stops.
+const requireTeacherOrAdmin = [requireAuth, requireRole("teacher", "admin")];
+
+// Upload a study material (teacher/admin) — one PDF, used for both soft copy
 // and (optionally) printed copy, plus an optional cover image shown on the
 // student's Order Material cards. handleMaterialUpload wraps multer so a
 // rejected file (wrong type/too large) returns clean JSON.
-router.post("/", materialUpload.handleMaterialUpload(), uploadStudyMaterial);
+router.post("/", requireTeacherOrAdmin, materialUpload.handleMaterialUpload(), uploadStudyMaterial);
 
 // Admin: per-course material/recording/printed-request counts.
 router.get("/admin/overview", getAdminOverview);
@@ -92,7 +102,7 @@ router.get("/", requireAuth, requireRole("admin"), getAllMaterials);
 // Generic by-id — kept after the more specific routes above.
 router.get("/:id", getMaterialById);
 
-router.put("/:id", materialUpload.handleMaterialUpload(), updateStudyMaterial);
-router.delete("/:id", deleteStudyMaterial);
+router.put("/:id", requireTeacherOrAdmin, materialUpload.handleMaterialUpload(), updateStudyMaterial);
+router.delete("/:id", requireTeacherOrAdmin, deleteStudyMaterial);
 
 module.exports = router;

@@ -6,7 +6,7 @@ const Notification = require("../models/Notification");
 const Teacher = require("../models/Teacher/teacher");
 const transporter = require("../config/email");
 const { combineDateAndTime, toDateStr, parseLocalDate } = require("./timeHelpers");
-const { generateMeetLink } = require("./meetLink");
+
 const {
   createCalendarEvent,
   updateCalendarEvent,
@@ -38,40 +38,64 @@ function nextDateForDay(dayName, from = new Date()) {
   return next;
 }
 
-// Decides between a real Calendar event and the simulated fallback link,
-// and performs the create/update. This is app-specific policy (checking
-// whether this teacher has connected Google, falling back safely on any
-// failure) layered on top of the generic, reusable
-// backend/services/googleCalendarService.js — that service knows nothing
-// about Teachers or fallback links, only real Calendar operations.
+// User-facing message for every "we could not get a real Meet link" case.
+// Deliberately actionable: the fix is always for the teacher to connect (or
+// re-authorise) their Google account with Calendar permission.
+const MEET_UNAVAILABLE_MESSAGE =
+  "Unable to create Google Meet class. Please connect/re-authorize your Google account.";
+
+function meetError(detail) {
+  const err = new Error(MEET_UNAVAILABLE_MESSAGE);
+  err.statusCode = 400;
+  err.detail = detail; // for the server log only — never sent to the client
+  return err;
+}
+
+// Creates (or moves) the REAL Google Calendar event and returns the REAL
+// Google Meet URL it produced. There is deliberately no simulated-link
+// fallback: a random meet.google.com/xxx-xxxx-xxx URL is not a working
+// conference, and saving one produces a class that looks fine in the
+// database but cannot actually be joined from another account. Every
+// failure path throws instead, so the caller decides how to surface it.
 async function resolveMeetingDetails({ teacherId, summary, dateStr, startTime, endTime, existingEventId }) {
+  const teacher = await Teacher.findById(teacherId);
+
+  if (!teacher || !teacher.googleCalendar || !teacher.googleCalendar.connected) {
+    throw meetError("teacher has not connected their Google account");
+  }
+
+  const refreshToken = teacher.googleCalendar.refreshToken;
+  if (!refreshToken) {
+    throw meetError("teacher has no stored Google refresh token");
+  }
+
+  const startDateTime = `${dateStr}T${startTime}:00`;
+  const endDateTime = `${dateStr}T${endTime}:00`;
+  const timeZone = "Asia/Colombo";
+
+  let result;
   try {
-    const teacher = await Teacher.findById(teacherId);
-
-    if (!teacher || !teacher.googleCalendar || !teacher.googleCalendar.connected) {
-      return { meetingLink: generateMeetLink(), calendarEventId: "", meetingCode: "" };
-    }
-
-    const refreshToken = teacher.googleCalendar.refreshToken;
-    const startDateTime = `${dateStr}T${startTime}:00`;
-    const endDateTime = `${dateStr}T${endTime}:00`;
-    const timeZone = "Asia/Colombo";
-
-    const result = existingEventId
+    result = existingEventId
       ? await updateCalendarEvent({ refreshToken, eventId: existingEventId, summary, startDateTime, endDateTime, timeZone })
       : await createCalendarEvent({ refreshToken, summary, startDateTime, endDateTime, timeZone });
-
-    const meetingLink = result.meetingLink || generateMeetLink();
-
-    return {
-      meetingLink,
-      calendarEventId: result.eventId || "",
-      meetingCode: result.meetingLink ? result.meetingLink.split("/").pop() : "",
-    };
   } catch (err) {
-    console.log("Google Calendar operation failed, falling back to simulated link:", err.message);
-    return { meetingLink: generateMeetLink(), calendarEventId: "", meetingCode: "" };
+    // "Request had insufficient authentication scopes" lands here when the
+    // stored token predates the Calendar scope — the teacher must
+    // re-authorise, which is what the message tells them to do.
+    throw meetError(`Calendar API call failed: ${err.message}`);
   }
+
+  // A successful event that came back WITHOUT a Meet URL is still a failure
+  // for our purposes — Google did not create a conference.
+  if (!result.meetingLink) {
+    throw meetError("Calendar event created but Google returned no Meet conference URL");
+  }
+
+  return {
+    meetingLink: result.meetingLink,
+    calendarEventId: result.eventId || "",
+    meetingCode: result.meetingLink.split("/").pop(),
+  };
 }
 
 // Ensures every active Course has its next ClassSession created — lazy
@@ -101,21 +125,35 @@ async function ensureUpcomingSessions() {
     });
 
     if (!existing) {
-      const { meetingLink, calendarEventId, meetingCode } = await resolveMeetingDetails({
-        teacherId: course.teacherId,
-        summary: `${course.subject} - ${course.grade}`,
-        dateStr: toDateStr(sessionDate),
-        startTime: course.startTime,
-        endTime: course.endTime,
-      });
+      // One teacher without a working Google connection must not stop the
+      // nightly run for everyone else — so this course is skipped and logged,
+      // and retried on the next run. No session is created rather than one
+      // with an unusable link: a missing session is obvious and fixable,
+      // a fake Meet URL silently fails at class time.
+      let details;
+      try {
+        details = await resolveMeetingDetails({
+          teacherId: course.teacherId,
+          summary: `${course.subject} - ${course.grade}`,
+          dateStr: toDateStr(sessionDate),
+          startTime: course.startTime,
+          endTime: course.endTime,
+        });
+      } catch (err) {
+        console.log(
+          `[sessionScheduler] Skipped "${course.subject} - ${course.grade}": ${err.detail || err.message}. ` +
+            "The teacher needs to connect/re-authorize their Google account with Calendar permission."
+        );
+        continue;
+      }
 
       await ClassSession.create({
         courseId: course._id,
         date: sessionDate,
         status: "Scheduled",
-        meetingLink,
-        calendarEventId,
-        meetingCode,
+        meetingLink: details.meetingLink,
+        calendarEventId: details.calendarEventId,
+        meetingCode: details.meetingCode,
         startTime: course.startTime,
         endTime: course.endTime,
       });
@@ -375,4 +413,6 @@ module.exports = {
   handleCourseReschedule,
   scheduleAdHocSession,
   nextDateForDay,
+  resolveMeetingDetails,
+  MEET_UNAVAILABLE_MESSAGE,
 };

@@ -11,9 +11,6 @@ import {
   Gear,
   BoxArrowRight,
   PersonVideo,
-  Search,
-  SunFill,
-  MoonStarsFill,
   ChevronLeft,
   ChevronRight,
   TrophyFill,
@@ -27,7 +24,6 @@ function StudentSidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false); // click to toggle, not hover
-  const [isDark, setIsDark] = useState(false);
 
   const isActive = (path) => location.pathname === path;
 
@@ -50,7 +46,7 @@ function StudentSidebar() {
       label: "Navigation",
       items: [
         { key: "dashboard", label: "Dashboard", Icon: HouseDoorFill, activePath: "/studentdashboard", onClick: () => navigate("/studentdashboard") },
-        { key: "courses", label: "My Courses", Icon: Book, activePath: "/mycourses", onClick: () => navigate("/mycourses") },
+        { key: "courses", label: "My Classes", Icon: Book, activePath: "/mycourses", onClick: () => navigate("/mycourses") },
         { key: "timetable", label: "Timetable", Icon: Calendar3, activePath: "/my-timetable", onClick: () => navigate("/my-timetable") },
         { key: "attendance", label: "Attendance", Icon: CalendarCheckFill, activePath: "/student-attendance", onClick: () => navigate("/student-attendance") },
         { key: "teachers", label: "Teachers", Icon: PersonVideo, activePath: "/student-teachers", onClick: () => navigate("/student-teachers") },
@@ -61,10 +57,10 @@ function StudentSidebar() {
       items: [
         { key: "payment", label: "Payment", Icon: CreditCard, activePath: "/payment", onClick: () => navigate("/payment") },
         { key: "quiz-results", label: "Quiz Results", Icon: TrophyFill, activePath: "/student-quiz-results", onClick: () => navigate("/student-quiz-results") },
-        { key: "results", label: "Assessment Results", Icon: FileText, activePath: "/results", onClick: () => navigate("/results") },
-        { key: "study-materials", label: "Study Materials", Icon: BookHalf, activePath: "/student-study-materials", onClick: () => navigate("/student-study-materials") },
+        { key: "results", label: "Exam Results", Icon: FileText, activePath: "/results", onClick: () => navigate("/results") },
+        { key: "study-materials", label: "Papers", Icon: BookHalf, activePath: "/student-study-materials", onClick: () => navigate("/student-study-materials") },
         { key: "requests", label: "Requests", Icon: ChatLeftTextFill, activePath: "/student-requests", onClick: () => navigate("/student-requests") },
-        { key: "order-material", label: "Order Material", Icon: BoxSeam, activePath: "/order-material", onClick: () => navigate("/order-material") },
+        { key: "order-material", label: "Order Tutes", Icon: BoxSeam, activePath: "/order-material", onClick: () => navigate("/order-material") },
         { key: "material", label: "Material Tracking", Icon: Folder, activePath: "/material-tracking", onClick: () => navigate("/material-tracking") },
         { key: "settings", label: "Settings", Icon: Gear, activePath: "/settings", onClick: () => navigate("/settings") },
       ],
@@ -112,9 +108,12 @@ function StudentSidebar() {
         * { box-sizing: border-box; }
         .og-sb-item:hover { background: rgba(255,255,255,0.08) !important; }
         .og-sb-logout:hover { background: rgba(255,69,58,0.18) !important; }
-        .og-sb-search:hover { background: rgba(255,255,255,0.08) !important; }
-        .og-sb-theme { position: relative; width: 42px; height: 24px; border-radius: 999px; border: none; cursor: pointer; flex-shrink: 0; transition: background 0.2s ease; }
-        .og-sb-thumb { position: absolute; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; transition: left 0.2s ease; }
+        /* Hides the nav list's scrollbar while keeping it scrollable — the
+           list still scrolls by wheel, trackpad, touch and keyboard, so no
+           item becomes unreachable. Same technique the Admin sidebar
+           already used. */
+        .og-sb-navgroups { scrollbar-width: none; -ms-overflow-style: none; }
+        .og-sb-navgroups::-webkit-scrollbar { display: none; width: 0; height: 0; }
         .og-sb-toggle { background: transparent; border: none; color: rgba(255,255,255,0.55); cursor: pointer; width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; transition: background 0.15s ease, color 0.15s ease; flex-shrink: 0; }
         .og-sb-toggle:hover { background: rgba(255,255,255,0.1); color: #fff; }
       `}</style>
@@ -139,7 +138,7 @@ function StudentSidebar() {
             onClick={() => navigate("/")}
             style={{ display: "flex", justifyContent: "center", alignItems: "center", cursor: "pointer" }}
           >
-            <img src={logo} alt="logo" style={{ width: 72, height: 72, objectFit: "contain" }} />
+            <img src={logo} alt="logo" style={{ width: 104, height: 104, maxWidth: "100%", objectFit: "contain" }} />
           </div>
 
           {!collapsed && (
@@ -166,29 +165,8 @@ function StudentSidebar() {
           </div>
         )}
 
-        {/* SEARCH */}
-        <div className="og-sb-search" style={{ display: "flex", alignItems: "center", margin: "0 0 14px", borderRadius: 13 }}>
-          <div style={iconSlotStyle(false)}>
-            <Search size={16} />
-          </div>
-          <input
-            placeholder="Search"
-            style={{
-              border: "none",
-              outline: "none",
-              background: "transparent",
-              color: "#fff",
-              fontSize: 13.5,
-              fontFamily: "'Inter', sans-serif",
-              width: "100%",
-              opacity: collapsed ? 0 : 1,
-              transition: "opacity 0.18s ease",
-            }}
-          />
-        </div>
-
         {/* NAV GROUPS */}
-        <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "0 12px" }}>
+        <div className="og-sb-navgroups" style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "0 12px" }}>
           {GROUPS.map((group) => (
             <div key={group.label}>
               {group.items.map(({ key, label, Icon, activePath, onClick }) => {
@@ -214,22 +192,6 @@ function StudentSidebar() {
 
         {/* BOTTOM */}
         <div style={{ padding: "10px 12px 20px", flexShrink: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", width: "100%", padding: "9px 0", marginBottom: 4 }}>
-            <span style={iconSlotStyle(false)}>
-              <button
-                className="og-sb-theme"
-                onClick={() => setIsDark(!isDark)}
-                style={{ background: isDark ? C.orange : "rgba(255,255,255,0.15)" }}
-                aria-label="Toggle theme"
-              >
-                <span className="og-sb-thumb" style={{ left: isDark ? 21 : 3, color: isDark ? C.orangeDeep : C.slateLight }}>
-                  {isDark ? <MoonStarsFill size={9} /> : <SunFill size={9} />}
-                </span>
-              </button>
-            </span>
-            <span style={labelStyle}>Theme</span>
-          </div>
-
           <button
             className="og-sb-logout"
             title={collapsed ? "Logout" : undefined}

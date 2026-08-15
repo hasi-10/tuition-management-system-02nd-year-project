@@ -12,6 +12,9 @@ dns.setDefaultResultOrder("ipv4first");
 require("dotenv").config();
 
 const contactRoutes = require("./routes/contact");
+// Contact Us details shown on the Home page — public read, admin-only write.
+// Separate from contactRoutes above, which receives the contact FORM.
+const contactInfoRoutes = require("./routes/contactInfoRoutes");
 const studentProfileRoutes = require("./routes/studentProfile");
 const paymentRoutes = require("./routes/payment");
 const quizRoutes = require("./routes/quizRoutes");
@@ -67,6 +70,7 @@ app.use("/uploads", express.static("uploads"));
 
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 app.use("/api/contact", contactRoutes);
+app.use("/api/contact-info", contactInfoRoutes);
 app.use("/api/profile", studentProfileRoutes);
 app.use("/api/payment", paymentRoutes);
 app.use("/api/quizzes", quizRoutes);

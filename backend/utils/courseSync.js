@@ -1,5 +1,5 @@
 const Course = require("../models/Course/course");
-const { generateMeetLink } = require("./meetLink");
+
 const { handleCourseReschedule } = require("./sessionScheduler");
 
 // Keeps the Course collection (the thing the student Payment page actually
@@ -42,9 +42,8 @@ async function syncCoursesForTeacher(teacher, gradeSchedules) {
       existing.teacherName = teacher.name;
       existing.subject = teacher.subject;
       existing.isActive = true;
-      if (isReschedule) {
-        existing.meetingLink = generateMeetLink();
-      }
+      // The real Meet link lives on each ClassSession's Calendar event and
+      // is moved by handleCourseReschedule — never regenerated at random.
       await existing.save();
 
       if (isReschedule) {
@@ -65,7 +64,7 @@ async function syncCoursesForTeacher(teacher, gradeSchedules) {
         startTime: entry.startTime,
         endTime: entry.endTime,
         monthlyFee: Number(entry.monthlyFee),
-        meetingLink: generateMeetLink(),
+        meetingLink: "",
         isActive: true,
       });
     }

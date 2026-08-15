@@ -1,12 +1,21 @@
 const express = require("express");
 const router = express.Router();
 
+const { requireAuth } = require("../middleware/auth");
+
 const {
   getNotificationsForStudent,
   getNotificationsForRecipient,
   markAsRead,
   markAllAsRead,
 } = require("../controllers/NotificationController");
+
+// Every notification route now requires a real JWT. Before this, the id in
+// the URL was trusted blindly, so anyone could read (or mark read) any
+// student's notifications just by changing it. requireAuth establishes who
+// the caller actually is; each controller then checks that the id in the URL
+// is that same user (admins excepted).
+router.use(requireAuth);
 
 // Registered before "/:studentId" below — otherwise Express would match
 // "/recipient/xyz" as a :studentId param on that route instead.

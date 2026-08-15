@@ -79,6 +79,12 @@ function MyCourses() {
   const [quizData, setQuizData] = useState(null);
   const [quizStep, setQuizStep] = useState(null); // "instructions" | "start" | null
 
+  // The student's real scheduled sessions — the same source the Timetable
+  // page reads. "Join Online Class" resolves the live session for a course
+  // from this, so there is one online-class system, not two.
+  const [timetable, setTimetable] = useState([]);
+  const [joining, setJoining] = useState(null);
+
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
     setDarkMode(savedTheme === "dark");
@@ -87,7 +93,61 @@ function MyCourses() {
   useEffect(() => {
     loadCourses();
     loadProfile();
+    loadTimetable();
   }, []);
+
+  const loadTimetable = async () => {
+    try {
+      const email = localStorage.getItem("email");
+      const res = await axios.get(`http://localhost:5000/api/my-timetable/${email}`);
+      setTimetable(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.log(err);
+      setTimetable([]);
+    }
+  };
+
+  // Identical "live" test to MyTimetable.js: a session is joinable only
+  // between its own start and end time, and never once cancelled.
+  const isLiveNow = (item) => {
+    if (item.sessionStatus === "Cancelled") return false;
+    const now = new Date();
+    const start = new Date(`${item.date} ${item.startTime}`);
+    const end = new Date(`${item.date} ${item.endTime}`);
+    return now >= start && now <= end;
+  };
+
+  // Joins through the SAME endpoint the Timetable uses, so attendance is
+  // recorded identically and the Meet URL comes from the real Calendar
+  // event rather than any second, duplicate online-class flow.
+  const handleJoinOnlineClass = async (course) => {
+    const live = timetable.find(
+      (item) => String(item.courseId) === String(course.courseId || course._id) && isLiveNow(item)
+    );
+
+    if (!live) {
+      alert("No class available");
+      return;
+    }
+
+    setJoining(course.courseId || course._id);
+    try {
+      const res = await axios.post(`http://localhost:5000/api/sessions/${live.sessionId}/join`, {
+        studentId: localStorage.getItem("userId"),
+      });
+
+      if (!res.data?.meetingLink) {
+        alert("No class available");
+        return;
+      }
+      window.open(res.data.meetingLink, "_blank");
+    } catch (err) {
+      console.log(err);
+      alert(err.response?.data?.message || "Unable to join the class right now.");
+    } finally {
+      setJoining(null);
+    }
+  };
 
   // Every course the student has ever paid for — Active, Expired, Pending
   // Verification and Rejected all included, each with its own real status
@@ -287,8 +347,14 @@ function MyCourses() {
                             <PlayCircleFill size={15} /> Recording
                           </button>
 
-                          <button className="mc-btn" disabled={!isActive} onClick={() => navigate("/student-online-class")} style={primaryBtn}>
-                            <CameraVideoFill size={15} /> Join Online Class
+                          <button
+                            className="mc-btn"
+                            disabled={!isActive || joining === (course.courseId || course._id)}
+                            onClick={() => handleJoinOnlineClass(course)}
+                            style={primaryBtn}
+                          >
+                            <CameraVideoFill size={15} />
+                            {joining === (course.courseId || course._id) ? "Joining…" : "Join Online Class"}
                           </button>
 
                           <button className="mc-btn" disabled={!isActive} onClick={() => handleQuiz(course)} style={greenBtn}>

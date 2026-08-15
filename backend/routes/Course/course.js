@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const Course = require("../../models/Course/course");
-const { generateMeetLink } = require("../../utils/meetLink");
+
 const { handleCourseReschedule } = require("../../utils/sessionScheduler");
 
 // =====================================
@@ -10,9 +10,13 @@ const { handleCourseReschedule } = require("../../utils/sessionScheduler");
 // =====================================
 router.post("/", async (req, res) => {
   try {
+    // No placeholder Meet link. The real one is created per class session
+    // by the Google Calendar event (see utils/sessionScheduler.js); writing
+    // a random meet.google.com URL here only produced a link that looked
+    // valid but could never be joined.
     const course = new Course({
       ...req.body,
-      meetingLink: generateMeetLink(),
+      meetingLink: "",
     });
 
     await course.save();
@@ -133,9 +137,8 @@ router.put("/:id", async (req, res) => {
 
     existing.set(req.body);
 
-    if (isReschedule) {
-      existing.meetingLink = generateMeetLink();
-    }
+    // On reschedule the real Calendar event is moved (and its Meet link
+    // reused) by handleCourseReschedule below — nothing to regenerate here.
 
     await existing.save();
 

@@ -34,14 +34,38 @@ const stripePromise = loadStripe(process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY);
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Tints/muted tones are derived from navy/primary via opacity, never a new hue.
-const COLORS = {
+// Light-mode palette. The component shadows these names with a dark
+// variant when the theme is dark (see PaymentForm), so every existing
+// COLORS.* / TINT.* reference below switches with the theme automatically
+// rather than needing a hundred individual edits.
+const BASE_COLORS = {
   primary: "#FF9204", // orange
   navy: "#001845", // secondary 1
   bg: "#F8FAFC", // secondary 2
   white: "#FFFFFF", // secondary 3
 };
 
-const TINT = {
+// Dark counterpart. "navy" becomes the light INK colour here because in
+// light mode navy is used for text and icons; "white" becomes the raised
+// surface, and "bg" the page behind it — keeping every usage semantically
+// correct after the swap.
+const DARK_COLORS = {
+  primary: "#FF9204",
+  navy: "#eef3ff",
+  bg: "#050d22",
+  white: "#0b1b3d",
+};
+
+const DARK_TINT = {
+  navyFaint: "rgba(255,255,255,0.06)",
+  navyBorder: "rgba(255,255,255,0.14)",
+  navyMuted: "rgba(255,255,255,0.64)",
+  navyMuted2: "rgba(255,255,255,0.42)",
+  orangeFaint: "rgba(255,146,4,0.14)",
+  orangeSoft: "rgba(255,146,4,0.20)",
+};
+
+const BASE_TINT = {
   navyFaint: "rgba(0,24,69,0.06)", // subtle navy fill (icon circles, dividers)
   navyBorder: "rgba(0,24,69,0.12)", // borders
   navyMuted: "rgba(0,24,69,0.5)", // secondary text
@@ -78,6 +102,12 @@ const STRIPE_ELEMENT_OPTIONS = {
 };
 
 function PaymentForm() {
+  // Theme comes from the same localStorage "theme" key every other student
+  // page reads — one theme system, not a second one. Shadowing COLORS/TINT
+  // here means every reference in this file below switches automatically.
+  const darkMode = localStorage.getItem("theme") === "dark";
+  const COLORS = darkMode ? DARK_COLORS : BASE_COLORS;
+  const TINT = darkMode ? DARK_TINT : BASE_TINT;
   const navigate = useNavigate();
   const [teachers, setTeachers] = useState([]);
   const [formData, setFormData] = useState({
@@ -428,7 +458,7 @@ function PaymentForm() {
       >
         <div className="px-5">
           <StudentTopBar
-            darkMode={false}
+            darkMode={darkMode}
             student={studentInfo}
             title="Payment"
             subtitle="Select a teacher, review the details, then pay securely."

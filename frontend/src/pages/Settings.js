@@ -52,6 +52,11 @@ function Settings() {
     console.log(formData);
     try {
       const res = await API.post("/profile", formData);
+      // Keep the top bar's cached display name in step with what was just
+      // saved, so the new name shows immediately on every page instead of
+      // only after the next profile fetch.
+      if (formData.fullName) localStorage.setItem("studentFullName", formData.fullName);
+      if (formData.profileImage) localStorage.setItem("studentProfileImage", formData.profileImage);
       alert("Saved successfully");
       console.log(res.data);
     } catch (error) {
@@ -72,6 +77,7 @@ function Settings() {
         ...prev,
         profileImage: res.data.image,
       }));
+      if (res.data.image) localStorage.setItem("studentProfileImage", res.data.image);
       alert("Photo uploaded successfully!");
     } catch (error) {
       console.log(error);
@@ -93,6 +99,12 @@ function Settings() {
     const newTheme = !darkMode;
     setDarkMode(newTheme);
     localStorage.setItem("theme", newTheme ? "dark" : "light");
+    // Every student page reads the theme from localStorage once on mount,
+    // so already-mounted components (this page's own sidebar and top bar
+    // included) keep the old palette until they remount. Reloading applies
+    // the change everywhere at once — the same approach the sidebar toggle
+    // used before it was removed, so there is still only one theme system.
+    window.location.reload();
   };
 
   const navigate = useNavigate();

@@ -15,8 +15,6 @@ import {
   PersonCircle,
   Gear,
   BoxArrowRight,
-  SunFill,
-  MoonStarsFill,
   ChevronLeft,
   ChevronRight,
   ClipboardDataFill,
@@ -29,19 +27,13 @@ function TeacherSidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
-  const [isDark, setIsDark] = useState(
-    localStorage.getItem("theme") === "dark"
-  );
 
   const isActive = (path) => location.pathname === path;
 
-  const toggleTheme = () => {
-    const next = !isDark;
-    localStorage.setItem("theme", next ? "dark" : "light");
-    // Every teacher page reads the theme from localStorage once on mount,
-    // so reload to make sure the change actually takes effect everywhere.
-    window.location.reload();
-  };
+  // NOTE: the Theme toggle was removed from this sidebar. The app-wide theme
+  // system itself is untouched — every page still reads
+  // localStorage "theme" on mount, so any value already stored keeps being
+  // honoured. Only the control that used to change it from here is gone.
 
   // ================= UI TOKENS (O'Guru brand) =================
   const C = {
@@ -132,8 +124,12 @@ function TeacherSidebar() {
         * { box-sizing: border-box; }
         .og-ts-item:hover { background: rgba(255,255,255,0.08) !important; }
         .og-ts-logout:hover { background: rgba(255,69,58,0.18) !important; }
-        .og-ts-theme { position: relative; width: 42px; height: 24px; border-radius: 999px; border: none; cursor: pointer; flex-shrink: 0; transition: background 0.2s ease; }
-        .og-ts-thumb { position: absolute; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; transition: left 0.2s ease; }
+        /* Hides the nav list's scrollbar while keeping it scrollable — the
+           list still scrolls by wheel, trackpad, touch and keyboard, so no
+           item becomes unreachable. Same technique the Admin sidebar
+           already used. */
+        .og-ts-navgroups { scrollbar-width: none; -ms-overflow-style: none; }
+        .og-ts-navgroups::-webkit-scrollbar { display: none; width: 0; height: 0; }
         .og-ts-toggle { background: transparent; border: none; color: rgba(255,255,255,0.55); cursor: pointer; width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; transition: background 0.15s ease, color 0.15s ease; flex-shrink: 0; }
         .og-ts-toggle:hover { background: rgba(255,255,255,0.1); color: #fff; }
       `}</style>
@@ -158,7 +154,7 @@ function TeacherSidebar() {
             onClick={() => navigate("/")}
             style={{ display: "flex", justifyContent: "center", alignItems: "center", cursor: "pointer" }}
           >
-            <img src={logo} alt="logo" style={{ width: 72, height: 72, objectFit: "contain" }} />
+            <img src={logo} alt="logo" style={{ width: 104, height: 104, maxWidth: "100%", objectFit: "contain" }} />
           </div>
 
           {!collapsed && (
@@ -186,7 +182,7 @@ function TeacherSidebar() {
         )}
 
         {/* NAV GROUPS */}
-        <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "0 12px" }}>
+        <div className="og-ts-navgroups" style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "0 12px" }}>
           {GROUPS.map((group) => (
             <div key={group.label}>
               {group.items.map(({ key, label, Icon, activePath, onClick }) => {
@@ -212,22 +208,6 @@ function TeacherSidebar() {
 
         {/* BOTTOM */}
         <div style={{ padding: "10px 12px 20px", flexShrink: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", width: "100%", padding: "9px 0", marginBottom: 4 }}>
-            <span style={iconSlotStyle(false)}>
-              <button
-                className="og-ts-theme"
-                onClick={toggleTheme}
-                style={{ background: isDark ? C.orange : "rgba(255,255,255,0.15)" }}
-                aria-label="Toggle theme"
-              >
-                <span className="og-ts-thumb" style={{ left: isDark ? 21 : 3, color: isDark ? C.orangeDeep : C.slateLight }}>
-                  {isDark ? <MoonStarsFill size={9} /> : <SunFill size={9} />}
-                </span>
-              </button>
-            </span>
-            <span style={labelStyle}>Theme</span>
-          </div>
-
           <button
             className="og-ts-logout"
             title={collapsed ? "Logout" : undefined}

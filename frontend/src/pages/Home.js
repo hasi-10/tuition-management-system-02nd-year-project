@@ -270,8 +270,12 @@ function NavBar({
             src={logo}
             alt="O'Guru Logo"
             style={{
-              width: 95,
-              height: 95,
+              // Slightly larger than the previous 95px. objectFit "contain"
+              // keeps the aspect ratio, and maxWidth stops it overflowing
+              // the navbar on narrow screens.
+              width: 118,
+              height: 118,
+              maxWidth: "100%",
               objectFit: "contain",
             }}
           />
@@ -315,6 +319,7 @@ function NavBar({
             Login
           </button>
           <button
+            onClick={() => navigate("/register")}
             style={{
               background: `linear-gradient(135deg, ${C.gold}, ${C.goldDeep})`,
               border: "none",
@@ -371,6 +376,10 @@ function NavBar({
               Login
             </button>
             <button
+              onClick={() => {
+                setOpen(false);
+                navigate("/register");
+              }}
               style={{
                 flex: 1, background: C.gold, border: "none", color: C.navy,
                 borderRadius: 999, padding: "10px 0", fontWeight: 700, fontFamily: "'Inter', sans-serif", cursor: "pointer",
@@ -401,6 +410,7 @@ function HomeSection({
   contactRef,
   lecturerRef,
 }) {
+  const navigate = useNavigate();
   const rotatingWords = SUBJECTS.map((s) => s.name);
   const [wordIndex, setWordIndex] = useState(0);
 
@@ -494,6 +504,7 @@ marginTop: 0,
               <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
                 <button
                   className="og-register-btn"
+                  onClick={() => navigate("/register")}
                   style={{
                     background: `linear-gradient(135deg, ${C.gold}, ${C.goldDeep})`,
                     color: C.navy,
@@ -679,6 +690,33 @@ function ContactSection() {
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  // Contact details now come from the backend so an admin can change them.
+  // The initial state matches what used to be hard-coded here, so the
+  // section still renders correctly if the request is slow or fails.
+  const [info, setInfo] = useState({
+    phones: ["0112 820 095", "0112 820 096"],
+    emails: ["oguru@gmail.com"],
+    addressLines: ["Colombo, Sri Lanka"],
+    intro: "Have questions or need support? We're always happy to help.",
+  });
+
+  useEffect(() => {
+    API.get("/contact-info")
+      .then((res) => {
+        const data = res.data?.data;
+        if (!data) return;
+        setInfo({
+          phones: data.phones?.length ? data.phones : [],
+          emails: data.emails?.length ? data.emails : [],
+          addressLines: data.addressLines?.length ? data.addressLines : [],
+          intro: data.intro || "",
+        });
+      })
+      .catch(() => {
+        // Keep the defaults above — the public page must still render.
+      });
+  }, []);
+
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 
   const handleSubmit = async () => {
@@ -747,14 +785,16 @@ function ContactSection() {
           <div style={{ background: C.navy, borderRadius: 22, padding: 36, color: "#fff" }}>
             <h3 style={{ fontFamily: "'Fraunces', serif", fontSize: 24, fontWeight: 600, marginBottom: 22 }}>Reach us directly</h3>
             <p style={{ color: "#a9b7d1", fontSize: 14.5, lineHeight: 1.7, marginBottom: 32, fontFamily: "'Inter', sans-serif" }}>
-              Have questions or need support? We're always happy to help.
+              {info.intro}
             </p>
 
             {[
-              { Icon: Phone, title: "Phone", lines: ["0112 820 095", "0112 820 096"] },
-              { Icon: Mail, title: "Email", lines: ["oguru@gmail.com"] },
-              { Icon: MapPin, title: "Location", lines: ["Colombo, Sri Lanka"] },
-            ].map(({ Icon, title, lines }) => (
+              { Icon: Phone, title: "Phone", lines: info.phones },
+              { Icon: Mail, title: "Email", lines: info.emails },
+              { Icon: MapPin, title: "Location", lines: info.addressLines },
+            ]
+              .filter(({ lines }) => lines && lines.length)
+              .map(({ Icon, title, lines }) => (
               <div key={title} style={{ display: "flex", gap: 16, marginBottom: 26 }}>
                 <div style={{ width: 48, height: 48, borderRadius: 12, background: "rgba(255,146,4,0.14)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                   <Icon size={20} color={C.gold} />

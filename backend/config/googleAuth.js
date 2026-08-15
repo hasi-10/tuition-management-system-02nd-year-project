@@ -10,11 +10,32 @@ const { google } = require("googleapis");
 // no permission to call oauth2/v2/userinfo at all (getGoogleAccountEmail
 // would 401 regardless of how correctly it's called, since the token
 // itself was never authorized for identity info).
+// The scope that actually authorises creating a Calendar event with a real
+// Google Meet conference attached (events.insert + conferenceData). Without
+// it Google rejects the insert with "Request had insufficient authentication
+// scopes" — which is exactly what a token granted before this scope was
+// requested produces, because Google fixes a refresh token's scopes at
+// consent time and never widens them afterwards.
+const CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+
 const GOOGLE_CALENDAR_SCOPES = [
-  "https://www.googleapis.com/auth/calendar.events",
+  CALENDAR_EVENTS_SCOPE,
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/userinfo.profile",
 ];
+
+// True only when the account really granted Calendar access. Google returns
+// the granted scopes as a space-separated string on the token response; the
+// broader "calendar" scope implies "calendar.events", so both are accepted.
+// This is what stops a half-authorised account being stored as "connected"
+// and then failing later, at class-creation time, with a scope error.
+function hasCalendarScope(grantedScope) {
+  const granted = String(grantedScope || "").split(/\s+/).filter(Boolean);
+  return (
+    granted.includes(CALENDAR_EVENTS_SCOPE) ||
+    granted.includes("https://www.googleapis.com/auth/calendar")
+  );
+}
 
 // Builds a fresh, unauthenticated OAuth2 client from the app's registered
 // credentials. Call this whenever a new client is needed — it holds no
@@ -59,6 +80,10 @@ async function getTokensFromCode(code) {
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     expiryDate: tokens.expiry_date,
+    // The scopes Google actually granted — which can be fewer than the ones
+    // requested, if the user unticked a permission on the consent screen.
+    // The caller must check this before treating the account as connected.
+    scope: tokens.scope || "",
     raw: tokens,
   };
 }
@@ -106,6 +131,8 @@ async function getGoogleAccountEmail({ accessToken, refreshToken, expiryDate }) 
 
 module.exports = {
   GOOGLE_CALENDAR_SCOPES,
+  CALENDAR_EVENTS_SCOPE,
+  hasCalendarScope,
   createOAuth2Client,
   getAuthUrl,
   getTokensFromCode,

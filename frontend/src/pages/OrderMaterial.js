@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import API, { API_ORIGIN } from "../services/api";
+import API, { API_ORIGIN, openProtectedFile } from "../services/api";
 
 import StudentSidebar from "../components/StudentSlidebar";
 import StudentTopBar from "../components/StudentTopBar";
@@ -64,7 +64,9 @@ function OrderMaterial() {
 
   const [materials, setMaterials] = useState([]);
   const [orders, setOrders] = useState([]); // student: own requests; teacher: for own materials; admin: all
+  const [submissions, setSubmissions] = useState([]); // answer PDFs, scoped by role
   const [courses, setCourses] = useState([]); // upload form (teacher/admin)
+  const [detailMaterial, setDetailMaterial] = useState(null); // material shown in the details modal
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [accessError, setAccessError] = useState(null);
@@ -76,9 +78,15 @@ function OrderMaterial() {
   const [courseId, setCourseId] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [price, setPrice] = useState("");
   const [coverImage, setCoverImage] = useState(null);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // ---- student answer-PDF submission (inside the details modal) ----
+  const [answerFile, setAnswerFile] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
@@ -121,32 +129,43 @@ function OrderMaterial() {
         );
         setMaterials(perCourse.flat());
 
-        const reqRes = await API.get(`/material-requests/student/${userId}`, { skipPaymentRedirect: true });
+        const [reqRes, subsRes] = await Promise.all([
+          API.get(`/material-requests/student/${userId}`, { skipPaymentRedirect: true }),
+          API.get("/student-submissions/my", { skipPaymentRedirect: true }),
+        ]);
         setOrders(reqRes.data?.data || []);
+        setSubmissions(subsRes.data?.data || []);
       } else if (isTeacher) {
         const teacherRes = await API.get(`/teachers/email/${email}`);
         const teacherId = teacherRes.data._id;
 
-        const [coursesRes, matsRes, reqRes] = await Promise.all([
+        // The teacher-scoped submissions endpoint already derives the
+        // teacherId from the JWT, so a teacher can only ever receive
+        // submissions tied to their own classes.
+        const [coursesRes, matsRes, reqRes, subsRes] = await Promise.all([
           API.get(`/courses/teacher/${teacherId}`),
           API.get(`/study-materials/teacher/${teacherId}`),
           API.get(`/material-requests/teacher/${teacherId}`),
+          API.get("/student-submissions/teacher"),
         ]);
 
         const courseList = coursesRes.data?.data || coursesRes.data || [];
         setCourses(courseList);
         setMaterials((matsRes.data?.data || []).filter((m) => m.hasPrintedVersion));
         setOrders(reqRes.data?.data || []);
+        setSubmissions(subsRes.data?.data || []);
       } else {
-        const [coursesRes, matsRes, reqRes] = await Promise.all([
+        const [coursesRes, matsRes, reqRes, subsRes] = await Promise.all([
           API.get("/courses"),
           API.get("/study-materials"),
           API.get("/material-requests"),
+          API.get("/student-submissions"),
         ]);
 
         setCourses(coursesRes.data?.data || coursesRes.data || []);
         setMaterials((matsRes.data?.data || []).filter((m) => m.hasPrintedVersion));
         setOrders(reqRes.data?.data || []);
+        setSubmissions(subsRes.data?.data || []);
       }
     } catch (err) {
       console.log(err);
@@ -219,9 +238,55 @@ function OrderMaterial() {
     setCourseId("");
     setTitle("");
     setDescription("");
+    setPrice("");
     setCoverImage(null);
     setFormError("");
     setShowForm(false);
+  };
+
+  // Opens a PDF for viewing rather than downloading it. Submission routes
+  // need a Bearer token, so they go through openProtectedFile (which fetches
+  // the bytes and opens them in a new tab); the material's own PDF is a
+  // lenient route, so a plain link is enough.
+  const viewSubmissionPdf = async (submission) => {
+    try {
+      await openProtectedFile(API, `/student-submissions/${submission._id}/view`, { download: false });
+    } catch (err) {
+      console.log(err);
+      alert("Could not open this submission.");
+    }
+  };
+
+  const materialPdfUrl = (material) =>
+    isStudent
+      ? `${API_ORIGIN}/api/study-materials/${material._id}/view?studentId=${localStorage.getItem("userId")}`
+      : `${API_ORIGIN}/api/study-materials/${material._id}/view`;
+
+  // Student submits their answer PDF for the material currently open in the
+  // details modal. Reuses the existing POST /student-submissions endpoint
+  // unchanged — studyMaterialId is what ties the answer to its parent
+  // material, which is exactly what the teacher/admin view groups on.
+  const submitAnswer = async (material) => {
+    if (!answerFile) return setSubmitError("Choose a PDF file first.");
+    if (answerFile.type !== "application/pdf") return setSubmitError("Please choose a PDF file.");
+
+    const form = new FormData();
+    form.append("courseId", material.courseId);
+    form.append("studyMaterialId", material._id);
+    form.append("pdf", answerFile);
+
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      await API.post("/student-submissions", form);
+      setAnswerFile(null);
+      await loadAll();
+    } catch (err) {
+      console.log(err);
+      setSubmitError(err.response?.data?.message || "Could not submit your answer. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   // Reuses the existing POST /study-materials endpoint with
@@ -239,6 +304,7 @@ function OrderMaterial() {
     form.append("lessonTitle", title);
     form.append("description", description);
     form.append("hasPrintedVersion", "true");
+    if (price) form.append("price", price);
     if (coverImage) form.append("coverImage", coverImage);
 
     setSaving(true);
@@ -296,7 +362,12 @@ function OrderMaterial() {
   );
 
   // ---- shared pieces ----
-  const CoverArt = ({ material, height = 150 }) => {
+  // These are plain functions returning JSX, NOT nested components. Defining
+  // a component inside the render body gives it a new identity every render,
+  // which makes React unmount and remount the whole subtree — that would
+  // drop focus from the search box on every keystroke and reset the file
+  // input in the modal. Calling them as functions inlines the JSX instead.
+  const coverArt = (material, height = 150) => {
     const failed = brokenCovers.has(material._id);
     const initials = (material.subject || "Material")
       .split(/\s+/)
@@ -332,7 +403,7 @@ function OrderMaterial() {
   // The four-node tracker. Evenly spaced because every node is an equal-width
   // flex column and the connecting line is a single absolutely-positioned bar
   // behind them, so the spacing can't drift as stages change.
-  const Tracker = ({ status }) => {
+  const tracker = (status) => {
     const current = stepIndex(status);
     return (
       <div className="d-flex align-items-start position-relative px-2 pt-2">
@@ -382,7 +453,7 @@ function OrderMaterial() {
     );
   };
 
-  const StatusBadge = ({ status }) => {
+  const statusBadge = (status) => {
     const rejected = status === "Rejected";
     const tone = rejected ? { color: "#ef4444" } : STEPS[stepIndex(status)];
     const Icon = rejected ? XCircleFill : tone.icon;
@@ -397,56 +468,163 @@ function OrderMaterial() {
     );
   };
 
-  // ---- role-specific shell, so one page serves all three sidebars ----
-  const Shell = ({ children }) => {
-    const title = "Order Material";
-    const subtitle = isStudent
-      ? "Browse and request printed copies of your lesson materials"
-      : isTeacher
-      ? "Add printed materials and follow requests from your students"
-      : "Add printed materials and manage every delivery";
-
-    if (isStudent) {
-      return (
-        <div className="d-flex" style={{ minHeight: "100vh", overflow: "hidden" }}>
-          <StudentSidebar />
-          <div className="flex-grow-1" style={{ background: t.page, minHeight: "100vh", overflowY: "auto", height: "100vh" }}>
-            <div className="px-5">
-              <StudentTopBar darkMode={darkMode} student={student} title={title} subtitle={subtitle} />
-            </div>
-            <div className="container-fluid px-5 pt-4 pb-5">{children}</div>
-          </div>
-        </div>
-      );
-    }
-
-    if (isTeacher) {
-      return (
-        <div className="d-flex" style={{ minHeight: "100vh", overflow: "hidden" }}>
-          <TeacherSidebar />
-          <div className="flex-grow-1" style={{ background: t.page, minHeight: "100vh", overflowY: "auto", height: "100vh" }}>
-            <TeacherTopNavbar title={title} subtitle={subtitle} />
-            <div className="container-fluid p-4">{children}</div>
-          </div>
-        </div>
-      );
-    }
+  // Material details + the answer PDFs submitted for THIS material.
+  // Submissions are matched on studyMaterialId, so a material only ever
+  // shows its own students' answers — never another material's. The role
+  // scoping is already done by the endpoint each role loaded from (student:
+  // own only, teacher: own classes only, admin: all).
+  const detailsModal = (material) => {
+    const mine = submissions.filter(
+      (s) => String(s.studyMaterialId?._id || s.studyMaterialId || "") === String(material._id)
+    );
 
     return (
-      <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
-        <div className="row g-0" style={{ height: "100vh" }}>
-          <AdminSidebar />
-          <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
-            <AdminTopNavbar title={title} subtitle={subtitle} />
-            <div className="container-fluid p-4">{children}</div>
+      <div
+        className="position-fixed d-flex align-items-center justify-content-center"
+        style={{ inset: 0, background: "rgba(0,24,69,0.55)", zIndex: 1055, padding: 20 }}
+        onClick={() => setDetailMaterial(null)}
+      >
+        <div
+          className="rounded-4 overflow-auto"
+          style={{ background: t.surface, border: `1px solid ${t.border}`, maxWidth: 720, width: "100%", maxHeight: "90vh" }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {coverArt(material, 170)}
+
+          <div className="p-4">
+            <div className="d-flex align-items-start justify-content-between gap-3 mb-3">
+              <div>
+                <h5 className="fw-bold mb-1" style={{ fontSize: 18, color: t.text }}>{material.lessonTitle}</h5>
+                <div className="d-flex flex-wrap gap-3" style={{ fontSize: 12, color: t.textMuted }}>
+                  <span>{material.subject}</span>
+                  <span>{material.grade}{material.classType ? ` · ${material.classType}` : ""}</span>
+                  {material.teacherName && <span>{material.teacherName}</span>}
+                </div>
+              </div>
+              <button className="btn btn-sm rounded-pill fw-bold px-3" style={{ ...ghostBtn, fontSize: 12 }} onClick={() => setDetailMaterial(null)}>
+                <XLg size={12} />
+              </button>
+            </div>
+
+            {material.price > 0 && (
+              <div className="fw-bold mb-3" style={{ fontSize: 15, color: COLORS.primary }}>
+                Rs. {material.price.toLocaleString()}
+              </div>
+            )}
+
+            {material.description && (
+              <p style={{ fontSize: 13, color: t.textMuted }} className="mb-3">{material.description}</p>
+            )}
+
+            {/* The material's own PDF, when it has one. Printed-only
+                materials have none, so this is conditional. Opens for
+                viewing in a new tab — never auto-downloads. */}
+            {material.driveFileId || material.pdfUrl ? (
+              <a
+                className="btn rounded-pill fw-bold px-4 d-inline-flex align-items-center gap-2 mb-4"
+                style={{ ...ghostBtn, fontSize: 12.5 }}
+                href={materialPdfUrl(material)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Printer size={13} /> View material PDF
+              </a>
+            ) : (
+              <div className="mb-4" style={{ fontSize: 12, color: t.textFaint }}>
+                This is a printed-only material — no digital PDF.
+              </div>
+            )}
+
+            <hr style={{ borderColor: t.border }} />
+
+            {/* ---- student answer PDFs for THIS material ---- */}
+            <h6 className="fw-bold mb-3" style={{ fontSize: 14, color: t.text }}>
+              {isStudent ? "Your submissions" : "Student submissions"}
+              <span style={{ fontWeight: 400, color: t.textMuted, fontSize: 12 }}> · {mine.length}</span>
+            </h6>
+
+            {mine.length === 0 ? (
+              <div className="text-center py-4 rounded-3 mb-3" style={{ background: t.surfaceSoft, fontSize: 12.5, color: t.textMuted }}>
+                No answer PDFs submitted for this material yet.
+              </div>
+            ) : (
+              <div className="d-flex flex-column gap-2 mb-3">
+                {mine.map((s) => (
+                  <div
+                    key={s._id}
+                    className="rounded-3 p-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                    style={{ background: t.surfaceSoft }}
+                  >
+                    <div>
+                      <div className="fw-bold" style={{ fontSize: 13, color: t.text }}>
+                        {s.studentName || "Student"}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: t.textMuted }}>
+                        {s.fileName || s.originalFileName || "submission.pdf"}
+                        {" · "}
+                        {new Date(s.createdAt).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <button
+                      className="btn btn-sm rounded-pill fw-bold px-3 d-flex align-items-center gap-2"
+                      style={{ ...ghostBtn, fontSize: 11.5 }}
+                      onClick={() => viewSubmissionPdf(s)}
+                    >
+                      <Printer size={12} /> View PDF
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* ---- student uploads their answer for this material ---- */}
+            {isStudent && (
+              <div className="rounded-3 p-3" style={{ background: t.surfaceSoft }}>
+                <div className="fw-bold mb-2" style={{ fontSize: 12.5, color: t.text }}>Submit your answer PDF</div>
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    onChange={(e) => {
+                      setSubmitError("");
+                      setAnswerFile(e.target.files?.[0] || null);
+                    }}
+                    style={{ fontSize: 12.5, color: t.text }}
+                  />
+                  <button
+                    className="btn btn-sm rounded-pill fw-bold px-4"
+                    style={{ ...primaryBtn, fontSize: 12.5 }}
+                    disabled={submitting}
+                    onClick={() => submitAnswer(material)}
+                  >
+                    {submitting ? "Submitting…" : "Submit"}
+                  </button>
+                </div>
+                {submitError && (
+                  <div className="rounded-3 mt-2 px-3 py-2" style={{ background: "#ef44441a", color: "#ef4444", fontSize: 12 }}>
+                    {submitError}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
     );
   };
 
-  return (
-    <Shell>
+  const pageTitle = "Order Material";
+  const pageSubtitle = isStudent
+    ? "Browse and request printed copies of your lesson materials"
+    : isTeacher
+    ? "Add printed materials and follow requests from your students"
+    : "Add printed materials and manage every delivery";
+
+  // The page content, built once and then dropped into whichever role's
+  // layout applies below. Deliberately a plain JSX value rather than a
+  // <Shell> wrapper component — see the note on the render helpers above.
+  const body = (
+    <>
       {accessError ? (
         <div className="text-center py-5 rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
           <XCircleFill size={38} color="#ef4444" className="mb-3" />
@@ -517,6 +695,20 @@ function OrderMaterial() {
                   <input style={field} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Optics workbook" />
                 </div>
 
+                <div className="col-md-6">
+                  <label className="fw-bold d-block mb-2" style={{ fontSize: 12.5, color: t.text }}>
+                    Price (Rs.) <span style={{ fontWeight: 400, color: t.textMuted }}>— optional</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    style={field}
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    placeholder="e.g. 500"
+                  />
+                </div>
+
                 <div className="col-12">
                   <label className="fw-bold d-block mb-2" style={{ fontSize: 12.5, color: t.text }}>Description</label>
                   <textarea rows={2} style={{ ...field, resize: "vertical" }} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What is included in this printed material?" />
@@ -581,7 +773,7 @@ function OrderMaterial() {
                 return (
                   <div className="col-md-6 col-xl-4" key={m._id}>
                     <div className="rounded-4 h-100 d-flex flex-column overflow-hidden" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
-                      <CoverArt material={m} />
+                      {coverArt(m)}
 
                       <div className="p-4 d-flex flex-column flex-grow-1">
                         <div className="d-flex align-items-start justify-content-between gap-2 mb-2">
@@ -600,20 +792,27 @@ function OrderMaterial() {
                           </span>
                         </div>
 
+                        {m.price > 0 && (
+                          <div className="fw-bold mb-2" style={{ fontSize: 13, color: COLORS.primary }}>
+                            Rs. {m.price.toLocaleString()}
+                          </div>
+                        )}
+
                         {m.description ? (
                           <p style={{ fontSize: 12, color: t.textFaint }} className="mb-3">
                             {m.description.length > 110 ? `${m.description.slice(0, 110)}…` : m.description}
                           </p>
                         ) : null}
 
-                        {/* Only a student can order. Teachers and admins
-                            manage the catalogue; they never order for
-                            themselves. */}
-                        {isStudent && (
-                          <div className="mt-auto pt-2">
-                            {existing && !canReorder ? (
+                        {/* The card stays deliberately light — no student
+                            submissions here. Everything else lives behind
+                            "View details". Only a student can order;
+                            teachers and admins manage the catalogue. */}
+                        <div className="mt-auto pt-2 d-flex flex-column gap-2">
+                          {isStudent && (
+                            existing && !canReorder ? (
                               <div className="d-flex align-items-center justify-content-between gap-2">
-                                <StatusBadge status={existing.status} />
+                                {statusBadge(existing.status)}
                                 <button className="btn btn-sm rounded-pill fw-bold px-3" style={{ ...ghostBtn, fontSize: 11.5 }} onClick={() => navigate("/material-tracking")}>
                                   Track
                                 </button>
@@ -628,9 +827,21 @@ function OrderMaterial() {
                                 <Printer size={14} />
                                 {acting === m._id ? "Sending request…" : canReorder ? "Request again" : "Request printed copy"}
                               </button>
-                            )}
-                          </div>
-                        )}
+                            )
+                          )}
+
+                          <button
+                            className="btn rounded-pill fw-bold w-100"
+                            style={{ ...(isStudent ? ghostBtn : primaryBtn), fontSize: 12.5 }}
+                            onClick={() => {
+                              setDetailMaterial(m);
+                              setAnswerFile(null);
+                              setSubmitError("");
+                            }}
+                          >
+                            View details
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -664,7 +875,7 @@ function OrderMaterial() {
                             <span>Requested {new Date(o.createdAt).toLocaleDateString()}</span>
                           </div>
                         </div>
-                        <StatusBadge status={o.status} />
+                        {statusBadge(o.status)}
                       </div>
 
                       {o.status === "Rejected" ? (
@@ -675,7 +886,7 @@ function OrderMaterial() {
                           </span>
                         </div>
                       ) : (
-                        <Tracker status={o.status} />
+                        tracker(o.status)
                       )}
 
                       {/* Only the admin drives the lifecycle. Each button
@@ -714,7 +925,48 @@ function OrderMaterial() {
           )}
         </>
       )}
-    </Shell>
+
+      {detailMaterial && detailsModal(detailMaterial)}
+    </>
+  );
+
+  // ---- role-specific layout, so one page serves all three sidebars ----
+  if (isStudent) {
+    return (
+      <div className="d-flex" style={{ minHeight: "100vh", overflow: "hidden" }}>
+        <StudentSidebar />
+        <div className="flex-grow-1" style={{ background: t.page, minHeight: "100vh", overflowY: "auto", height: "100vh" }}>
+          <div className="px-5">
+            <StudentTopBar darkMode={darkMode} student={student} title={pageTitle} subtitle={pageSubtitle} />
+          </div>
+          <div className="container-fluid px-5 pt-4 pb-5">{body}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isTeacher) {
+    return (
+      <div className="d-flex" style={{ minHeight: "100vh", overflow: "hidden" }}>
+        <TeacherSidebar />
+        <div className="flex-grow-1" style={{ background: t.page, minHeight: "100vh", overflowY: "auto", height: "100vh" }}>
+          <TeacherTopNavbar title={pageTitle} subtitle={pageSubtitle} />
+          <div className="container-fluid p-4">{body}</div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
+      <div className="row g-0" style={{ height: "100vh" }}>
+        <AdminSidebar />
+        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+          <AdminTopNavbar title={pageTitle} subtitle={pageSubtitle} />
+          <div className="container-fluid p-4">{body}</div>
+        </div>
+      </div>
+    </div>
   );
 }
 

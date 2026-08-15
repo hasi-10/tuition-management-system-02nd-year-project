@@ -64,7 +64,7 @@ const MATERIALS_DIR = path.join(__dirname, "..", "uploads", "materials");
 // =================================
 const uploadStudyMaterial = async (req, res) => {
   try {
-    const { courseId, teacherId, lessonTitle, description, hasPrintedVersion } = req.body;
+    const { courseId, teacherId, lessonTitle, description, hasPrintedVersion, price } = req.body;
 
     const wantsPrinted = hasPrintedVersion === "true" || hasPrintedVersion === true;
 
@@ -142,6 +142,9 @@ const uploadStudyMaterial = async (req, res) => {
       mimeType: req.file ? req.file.mimetype : "",
       fileSize: req.file ? req.file.size : 0,
       coverImage,
+      // Coerced here because multipart form fields always arrive as strings;
+      // anything non-numeric falls back to 0 ("no price shown").
+      price: Number(price) > 0 ? Number(price) : 0,
       hasPrintedVersion: wantsPrinted,
     });
 
@@ -260,11 +263,14 @@ const updateStudyMaterial = async (req, res) => {
       return res.status(404).json({ success: false, message: "Study material could not be found." });
     }
 
-    const { lessonTitle, description, hasPrintedVersion } = req.body;
+    const { lessonTitle, description, hasPrintedVersion, price } = req.body;
     if (lessonTitle !== undefined) material.lessonTitle = lessonTitle;
     if (description !== undefined) material.description = description;
     if (hasPrintedVersion !== undefined) {
       material.hasPrintedVersion = hasPrintedVersion === "true" || hasPrintedVersion === true;
+    }
+    if (price !== undefined) {
+      material.price = Number(price) > 0 ? Number(price) : 0;
     }
 
     if (req.file) {

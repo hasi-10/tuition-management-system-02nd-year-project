@@ -18,11 +18,10 @@ import {
   PersonCircle,
   Gear,
   BoxArrowRight,
-  SunFill,
-  MoonStarsFill,
   ChevronLeft,
   ChevronRight,
   BoxSeam,
+  TelephoneFill,
 } from "react-bootstrap-icons";
 import logo from "../../assets/image-removebg-preview.png";
 
@@ -30,19 +29,13 @@ function AdminSidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
-  const [isDark, setIsDark] = useState(
-    localStorage.getItem("theme") === "dark"
-  );
 
   const isActive = (path) => location.pathname === path;
 
-  const toggleTheme = () => {
-    const next = !isDark;
-    localStorage.setItem("theme", next ? "dark" : "light");
-    // Every admin page reads the theme from localStorage once on mount,
-    // so reload to make sure the change actually takes effect everywhere.
-    window.location.reload();
-  };
+  // NOTE: the Theme toggle was removed from this sidebar. The app-wide theme
+  // system itself is untouched — every page still reads
+  // localStorage "theme" on mount, so any value already stored keeps being
+  // honoured. Only the control that used to change it from here is gone.
 
   // ================= UI TOKENS (O'Guru brand) =================
   const C = {
@@ -83,6 +76,7 @@ function AdminSidebar() {
         { key: "reports", label: "Reports", Icon: FileBarGraphFill, activePath: "/admin-reports", onClick: () => navigate("/admin-reports") },
         { key: "assessments", label: "Assessments", Icon: JournalCheck, activePath: "/admin-assessments", onClick: () => navigate("/admin-assessments") },
         { key: "profile", label: "My Profile", Icon: PersonCircle, activePath: "/admin-profile", onClick: () => navigate("/admin-profile") },
+        { key: "contact-info", label: "Contact Us", Icon: TelephoneFill, activePath: "/admin-contact-info", onClick: () => navigate("/admin-contact-info") },
         { key: "settings", label: "Settings", Icon: Gear, activePath: "/admin-settings", onClick: () => navigate("/admin-settings") },
       ],
     },
@@ -134,8 +128,6 @@ function AdminSidebar() {
         * { box-sizing: border-box; }
         .og-as-item:hover { background: rgba(255,255,255,0.08) !important; }
         .og-as-logout:hover { background: rgba(255,69,58,0.18) !important; }
-        .og-as-theme { position: relative; width: 42px; height: 24px; border-radius: 999px; border: none; cursor: pointer; flex-shrink: 0; transition: background 0.2s ease; }
-        .og-as-thumb { position: absolute; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; transition: left 0.2s ease; }
         .og-as-toggle { background: transparent; border: none; color: rgba(255,255,255,0.55); cursor: pointer; width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; transition: background 0.15s ease, color 0.15s ease; flex-shrink: 0; }
         .og-as-toggle:hover { background: rgba(255,255,255,0.1); color: #fff; }
         .og-as-navgroups { scrollbar-width: none; -ms-overflow-style: none; }
@@ -162,7 +154,7 @@ function AdminSidebar() {
             onClick={() => navigate("/")}
             style={{ display: "flex", justifyContent: "center", alignItems: "center", cursor: "pointer" }}
           >
-            <img src={logo} alt="logo" style={{ width: 72, height: 72, objectFit: "contain" }} />
+            <img src={logo} alt="logo" style={{ width: 104, height: 104, maxWidth: "100%", objectFit: "contain" }} />
           </div>
 
           {!collapsed && (
@@ -216,22 +208,6 @@ function AdminSidebar() {
 
         {/* BOTTOM */}
         <div style={{ padding: "10px 12px 20px", flexShrink: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", width: "100%", padding: "9px 0", marginBottom: 4 }}>
-            <span style={iconSlotStyle(false)}>
-              <button
-                className="og-as-theme"
-                onClick={toggleTheme}
-                style={{ background: isDark ? C.orange : "rgba(255,255,255,0.15)" }}
-                aria-label="Toggle theme"
-              >
-                <span className="og-as-thumb" style={{ left: isDark ? 21 : 3, color: isDark ? C.orangeDeep : C.slateLight }}>
-                  {isDark ? <MoonStarsFill size={9} /> : <SunFill size={9} />}
-                </span>
-              </button>
-            </span>
-            <span style={labelStyle}>Theme</span>
-          </div>
-
           <button
             className="og-as-logout"
             title={collapsed ? "Logout" : undefined}

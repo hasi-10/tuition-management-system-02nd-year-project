@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from "react";
 import { Bell } from "react-bootstrap-icons";
-import axios from "axios";
+import API from "../services/api";
 import StudentProfileDropdown from "./StudentProfileDropdown";
+
+// Cache keys for the logged-in student's display details. The name is
+// fetched once and remembered, so navigating between pages renders it
+// immediately instead of flashing the "Student" placeholder while a request
+// is in flight. Cleared by the sidebar's logout (localStorage.clear()).
+const NAME_KEY = "studentFullName";
+const IMAGE_KEY = "studentProfileImage";
 
 function StudentTopBar({ darkMode, student, title, subtitle }) {
   // ================= UI TOKENS =================
@@ -20,18 +27,65 @@ function StudentTopBar({ darkMode, student, title, subtitle }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [showDropdown, setShowDropdown] = useState(false);
 
+  // The logged-in student's own display details. Previously this component
+  // rendered `student.fullName || "Student"` straight from a prop, and each
+  // page passed its own copy — pages that never loaded a profile (most of
+  // them) therefore always showed the "Student" placeholder. Resolving it
+  // here instead means every page that renders this top bar gets the real
+  // name, with no per-page change and no duplicated auth logic.
+  const [profile, setProfile] = useState(() => ({
+    fullName: student?.fullName || localStorage.getItem(NAME_KEY) || "",
+    profileImage: student?.profileImage || localStorage.getItem(IMAGE_KEY) || "",
+  }));
+
   useEffect(() => {
     loadNotifications();
     const interval = setInterval(loadNotifications, 30000);
     return () => clearInterval(interval);
   }, []);
 
+  // A page that already loaded the profile wins (it is the freshest source —
+  // e.g. straight after Settings saves). Otherwise fetch it once from the
+  // existing profile endpoint, keyed by the logged-in email.
+  useEffect(() => {
+    if (student?.fullName) {
+      localStorage.setItem(NAME_KEY, student.fullName);
+      if (student.profileImage) localStorage.setItem(IMAGE_KEY, student.profileImage);
+      setProfile({ fullName: student.fullName, profileImage: student.profileImage || "" });
+      return;
+    }
+
+    const email = localStorage.getItem("email");
+    if (!email) return;
+
+    let cancelled = false;
+    API.get(`/profile/${email}`, { skipPaymentRedirect: true })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res.data?.data || res.data || {};
+        if (!data.fullName) return;
+        localStorage.setItem(NAME_KEY, data.fullName);
+        if (data.profileImage) localStorage.setItem(IMAGE_KEY, data.profileImage);
+        setProfile({ fullName: data.fullName, profileImage: data.profileImage || "" });
+      })
+      .catch(() => {
+        // A missing/failed profile just leaves the cached or placeholder
+        // name in place — the top bar must never break a page.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [student?.fullName, student?.profileImage]);
+
   const loadNotifications = async () => {
     try {
       const studentId = localStorage.getItem("userId");
       if (!studentId) return;
 
-      const res = await axios.get(`http://localhost:5000/api/notifications/${studentId}`);
+      // Goes through the shared API instance so the JWT is attached — the
+      // notification routes are authenticated now.
+      const res = await API.get(`/notifications/${studentId}`, { skipPaymentRedirect: true });
       setNotifications(res.data.data || []);
       setUnreadCount(res.data.unreadCount || 0);
     } catch (err) {
@@ -42,7 +96,7 @@ function StudentTopBar({ darkMode, student, title, subtitle }) {
   const handleNotificationClick = async (notification) => {
     if (notification.isRead) return;
     try {
-      await axios.put(`http://localhost:5000/api/notifications/${notification._id}/read`);
+      await API.put(`/notifications/${notification._id}/read`);
       loadNotifications();
     } catch (err) {
       console.log(err);
@@ -234,8 +288,8 @@ function StudentTopBar({ darkMode, student, title, subtitle }) {
 
         {/* Profile */}
         <StudentProfileDropdown
-          fullName={student.fullName || "Student"}
-          profileImage={student.profileImage}
+          fullName={profile.fullName || "Student"}
+          profileImage={profile.profileImage}
         />
       </div>
     </div>

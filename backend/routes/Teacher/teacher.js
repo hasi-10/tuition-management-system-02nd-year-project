@@ -11,6 +11,7 @@ const {
   getAuthUrl,
   getTokensFromCode,
   getGoogleAccountEmail,
+  hasCalendarScope,
 } = require("../../config/googleAuth");
 
 // =========================
@@ -36,12 +37,26 @@ router.get("/google/callback", async (req, res) => {
       throw new Error("No teacherId in the OAuth state param — cannot know which teacher to update.");
     }
 
-    const { accessToken, refreshToken, expiryDate } = await getTokensFromCode(code);
+    const { accessToken, refreshToken, expiryDate, scope } = await getTokensFromCode(code);
     console.log("[Google OAuth] Step 2/5: tokens received", {
       hasAccessToken: Boolean(accessToken),
       hasRefreshToken: Boolean(refreshToken),
+      grantedCalendarScope: hasCalendarScope(scope),
       expiryDate,
     });
+
+    // Google fixes a token's scopes at consent time — it never widens them
+    // later. A token granted without Calendar permission looks perfectly
+    // valid here but fails at class-creation time with "Request had
+    // insufficient authentication scopes". Refusing it now means the teacher
+    // is told immediately, while they are still in the connect flow, instead
+    // of discovering it when a class silently fails to get a Meet link.
+    if (!hasCalendarScope(scope)) {
+      console.log("[Google OAuth] FAILED: Calendar permission was not granted.");
+      return res.redirect(
+        "http://localhost:3000/teacher-my-profile?googleConnected=false&reason=calendar-permission-required"
+      );
+    }
 
     if (!refreshToken) {
       // Google only issues a refresh token on the first consent (or when

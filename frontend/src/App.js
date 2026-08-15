@@ -53,9 +53,7 @@ import StudentRequests from "./pages/StudentRequests";
 import TeacherClassRecordings from "./pages/teacher/TeacherClassRecordings";
 import ClassRecordings from "./pages/ClassRecordings";
 import CourseRecordings from "./pages/CourseRecordings";
-import TeacherStartClass from "./pages/teacher/TeacherStartClass";
-import StudentOnlineClass from "./pages/StudentOnlineClass";
-import TeacherMyProfile from "./pages/teacher/TeacherMyProfile";
+import TeacherStartClass from "./pages/teacher/TeacherStartClass";import TeacherMyProfile from "./pages/teacher/TeacherMyProfile";
 import CreateCourse from "./pages/teacher/CreateCourse";
 
 
@@ -69,6 +67,7 @@ import AdminDeliveryTracking from "./pages/admin/AdminDeliveryTracking";
 import DeliveryDetails from "./pages/admin/DeliveryDetails";
 import AdminReports from "./pages/admin/AdminReports";
 import AdminSettings from "./pages/admin/AdminSettings";
+import AdminContactInfo from "./pages/admin/AdminContactInfo";
 import AdminMyProfile from "./pages/admin/AdminProfile";
 
 
@@ -149,9 +148,7 @@ function App() {
             quizData/onClose props from MyCourses.js) and rendered blank
             when matched bare like this; QuizQuestions/QuizResults/
             QuizReview worked but bypassed the student-only auth check. */}
-        <Route path="/class-recordings" element={<ClassRecordings />}/>
-        <Route path="/student-online-class"element={<StudentOnlineClass />}/>
-        
+        <Route path="/class-recordings" element={<ClassRecordings />}/>        
 
 
 <Route path="/teacher-payment" element={<TeacherPayment />} />
@@ -640,14 +637,6 @@ function App() {
   }
 />
 <Route
-  path="/student-online-class"
-  element={
-    <ProtectedRoute allowedRoles={["student"]}>
-      <StudentOnlineClass />
-    </ProtectedRoute>
-  }
-/>
-<Route
   path="/classrecordings"
   element={
     <ProtectedRoute allowedRoles={["student"]}>
@@ -772,6 +761,14 @@ function App() {
   element={
     <ProtectedRoute allowedRoles={["admin"]}>
       <AdminSettings />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/admin-contact-info"
+  element={
+    <ProtectedRoute allowedRoles={["admin"]}>
+      <AdminContactInfo />
     </ProtectedRoute>
   }
 />

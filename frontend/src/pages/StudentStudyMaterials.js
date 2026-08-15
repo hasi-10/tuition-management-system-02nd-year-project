@@ -83,6 +83,10 @@ function StudentStudyMaterials() {
 
   const [enrolledCourses, setEnrolledCourses] = useState([]); // [{ _id, subject, grade, classType, teacherName }]
   const [materialsByCourse, setMaterialsByCourse] = useState({}); // courseId -> [material]
+  // courseId -> why that course's materials could not be loaded (e.g. its
+  // monthly payment expired). Lets the UI say so instead of just showing an
+  // empty list, which reads as a broken page.
+  const [blockedCourses, setBlockedCourses] = useState({});
   const [mySubmissions, setMySubmissions] = useState([]);
 
   // Which sub-view is open: the landing hub with two cards, the materials
@@ -139,6 +143,12 @@ function StudentStudyMaterials() {
       const courses = enrollments.filter((e) => e.courseId).map((e) => e.courseId);
       setEnrolledCourses(courses);
 
+      // Each course is fetched separately, and one course failing must not
+      // blank the whole page. Previously a failure was swallowed into an
+      // empty list, so a course whose payment had expired looked exactly
+      // like a course with no materials — an empty dropdown and no reason
+      // given. The reason is now captured per course and surfaced below.
+      const blocked = {};
       const materialsEntries = await Promise.all(
         courses.map(async (c) => {
           try {
@@ -148,11 +158,27 @@ function StudentStudyMaterials() {
             });
             return [c._id, res.data?.data || []];
           } catch (err) {
+            blocked[c._id] =
+              err.response?.status === 403
+                ? err.response.data?.message || "Your payment for this course has expired."
+                : "Could not load materials for this course.";
             return [c._id, []];
           }
         })
       );
-      setMaterialsByCourse(Object.fromEntries(materialsEntries));
+      const byCourse = Object.fromEntries(materialsEntries);
+      setMaterialsByCourse(byCourse);
+      setBlockedCourses(blocked);
+
+      // Land on a class the student can actually submit for. Without this
+      // the form opens on whichever course happens to be first — often one
+      // with no materials or an expired payment — and the Material dropdown
+      // looks broken even though other classes are fine.
+      setUploadCourseId((current) => {
+        if (current && (byCourse[current] || []).length) return current;
+        const usable = courses.find((c) => (byCourse[c._id] || []).length > 0);
+        return usable ? usable._id : current;
+      });
 
       const subsRes = await API.get("/student-submissions/my", { skipPaymentRedirect: true });
       setMySubmissions(subsRes.data?.data || []);
@@ -216,6 +242,15 @@ function StudentStudyMaterials() {
   // Materials available to submit handwritten work for, scoped to the
   // course picked in the submission form.
   const materialsForUploadCourse = uploadCourseId ? materialsByCourse[uploadCourseId] || [] : [];
+
+  // What the Material dropdown says when it has nothing to offer.
+  const materialPlaceholder = !uploadCourseId
+    ? "Select a course first…"
+    : materialsForUploadCourse.length === 0
+    ? blockedCourses[uploadCourseId]
+      ? "Unavailable for this class"
+      : "No materials in this class"
+    : "Select a material…";
 
   const validateAndSetFile = (f) => {
     setUploadError("");
@@ -317,7 +352,7 @@ function StudentStudyMaterials() {
       </div>
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".14em", textTransform: "uppercase", color: COLORS.primaryDark }}>Learning Hub</div>
-        <h3 className="fw-bold mb-1" style={{ color: t.text, fontSize: 24, letterSpacing: "-.02em" }}>Study Materials</h3>
+        <h3 className="fw-bold mb-1" style={{ color: t.text, fontSize: 24, letterSpacing: "-.02em" }}>Papers</h3>
         <p className="mb-0" style={{ color: t.textMuted, fontSize: 13.5 }}>{subtitle}</p>
       </div>
       <div className="d-flex gap-2 ms-auto flex-wrap">
@@ -375,7 +410,7 @@ function StudentStudyMaterials() {
 
       <div className="flex-grow-1" style={{ background: t.page, minHeight: "100vh", overflowY: "auto", height: "100vh" }}>
         <div className="px-5">
-          <StudentTopBar darkMode={darkMode} student={student} title="Study Materials" subtitle="Access learning materials and submit your handwritten work." />
+          <StudentTopBar darkMode={darkMode} student={student} title="Papers" subtitle="" />
         </div>
 
         <div className="container-fluid px-5 pt-4 pb-5">
@@ -407,8 +442,8 @@ function StudentStudyMaterials() {
                   <HubCard
                     variant="orange"
                     icon={<BookHalf size={30} color="#fff" />}
-                    title="My Class Materials"
-                    desc="Browse and download the notes, worksheets and PDFs your teachers shared, organised by class."
+                    title="My Class Tutes"
+                    
                     pill={`${flatMaterials.length} file${flatMaterials.length !== 1 ? "s" : ""} · ${enrolledCourses.length} class${enrolledCourses.length !== 1 ? "es" : ""}`}
                     cta="View materials"
                     onClick={() => setView("materials")}
@@ -418,8 +453,8 @@ function StudentStudyMaterials() {
                   <HubCard
                     variant="navy"
                     icon={<CloudUploadFill size={30} color="#fff" />}
-                    title="Submit Handwritten Work"
-                    desc="Upload your handwritten answers as a PDF and keep track of everything you've already submitted."
+                    title="Submit Your Answer"
+                    
                     pill={`${mySubmissions.length} submitted`}
                     cta="Upload & track"
                     onClick={() => setView("submit")}
@@ -430,7 +465,7 @@ function StudentStudyMaterials() {
           ) : view === "materials" ? (
             /* ================= MATERIALS VIEW ================= */
             <>
-              <BackBar title="My Class Materials" />
+              <BackBar title="My Class Tutes" />
 
               {/* ================= FILTERS ================= */}
               <div className="rounded-4 p-3 mb-4 d-flex flex-wrap align-items-center gap-2" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: "0 6px 18px rgba(0,24,69,.04)" }}>
@@ -463,7 +498,7 @@ function StudentStudyMaterials() {
               <SectionHead
                 icon={<BookHalf size={18} />}
                 tint={{ bg: "rgba(255,146,4,.14)", fg: COLORS.primary }}
-                title="My Class Materials"
+                title="My Class Tutes"
                 count={`${filteredMaterials.length} file${filteredMaterials.length !== 1 ? "s" : ""}`}
               />
 
@@ -523,7 +558,7 @@ function StudentStudyMaterials() {
           ) : (
             /* ================= SUBMIT WORK VIEW ================= */
             <>
-              <BackBar title="Submit Handwritten Work" />
+              <BackBar title="Submit Your Answer" />
 
               <div className="rounded-4 p-4 mb-4 sm-card" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: "0 6px 20px rgba(0,24,69,.05)" }}>
                 <div className="row g-4 align-items-stretch">
@@ -539,9 +574,24 @@ function StudentStudyMaterials() {
                           style={fieldStyle}
                         >
                           <option value="">Select a course…</option>
-                          {enrolledCourses.map((c) => (
-                            <option key={c._id} value={c._id}>{c.subject} – {classLabel(c)}</option>
-                          ))}
+                          {/* The count tells the student up front which
+                              classes they can actually submit for. A class
+                              with nothing available is disabled and says
+                              why, instead of silently leading to an empty
+                              Material dropdown. */}
+                          {enrolledCourses.map((c) => {
+                            const count = (materialsByCourse[c._id] || []).length;
+                            const reason = blockedCourses[c._id]
+                              ? "payment expired"
+                              : count === 0
+                              ? "no materials"
+                              : null;
+                            return (
+                              <option key={c._id} value={c._id} disabled={count === 0}>
+                                {c.subject} – {classLabel(c)} {reason ? `— ${reason}` : `(${count})`}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                       <div className="col-sm-6">
@@ -550,14 +600,25 @@ function StudentStudyMaterials() {
                           className="form-select rounded-3"
                           value={uploadMaterialId}
                           onChange={(e) => setUploadMaterialId(e.target.value)}
-                          disabled={!uploadCourseId}
+                          disabled={!uploadCourseId || materialsForUploadCourse.length === 0}
                           style={fieldStyle}
                         >
-                          <option value="">Select a material…</option>
+                          {/* The placeholder states WHY the list is empty —
+                              no course picked, the course has no materials,
+                              or its materials could not be loaded (expired
+                              payment). An unexplained empty dropdown reads
+                              as a broken page. */}
+                          <option value="">{materialPlaceholder}</option>
                           {materialsForUploadCourse.map((m) => (
                             <option key={m._id} value={m._id}>{m.lessonTitle}</option>
                           ))}
                         </select>
+                        {uploadCourseId && materialsForUploadCourse.length === 0 && (
+                          <div style={{ fontSize: 11, color: COLORS.red, marginTop: 6, fontWeight: 600 }}>
+                            {blockedCourses[uploadCourseId] ||
+                              "This class has no study materials yet — choose another class."}
+                          </div>
+                        )}
                       </div>
                     </div>
 

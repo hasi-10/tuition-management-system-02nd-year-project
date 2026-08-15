@@ -128,6 +128,15 @@ const studyMaterialSchema = new mongoose.Schema(
       default: "",
     },
 
+    // Optional price for a printed copy, shown on the Order Material card.
+    // Display only — ordering is not wired into the payment module, so this
+    // is what the student is told the printed copy costs, not a charge. 0
+    // means "no price shown", which is what every existing material has.
+    price: {
+      type: Number,
+      default: 0,
+    },
+
     uploadedDate: {
       type: Date,
       default: Date.now,
