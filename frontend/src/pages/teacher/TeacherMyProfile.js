@@ -323,7 +323,7 @@ function TeacherMyProfile() {
         className="flex-grow-1"
         style={{ height: "100vh", overflowY: "auto", background: t.page }}
       >
-        <TeacherTopNavbar title="Teacher profile" subtitle="Manage your profile information" />
+        <TeacherTopNavbar title="Teacher profile" />
 
         <div className="container-fluid p-4">
           {error && (

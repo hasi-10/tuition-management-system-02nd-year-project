@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const materialUpload = require("../middleware/materialUpload");
+const requireActiveCourseAccess = require("../middleware/requireActiveCourseAccess");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const {
   uploadSubmission,
@@ -24,7 +25,23 @@ const {
 // rejected file (not a PDF / over 25MB) comes back as clean JSON instead of
 // Express's default HTML error page — same wrapper the Study Materials
 // upload route already uses.
-router.post("/", requireAuth, requireRole("student"), materialUpload.handlePdfUpload("pdf"), uploadSubmission);
+// Uploading a written answer is paid-course content: gated on an active
+// payment for the course being submitted to.
+//
+// The gate runs AFTER the multipart parser on purpose — courseId arrives as
+// a form field, so req.body does not exist until multer has parsed the
+// request. Gating before it would read an undefined courseId and, by the
+// middleware's pass-through-when-unresolved convention, let everyone in.
+router.post(
+  "/",
+  requireAuth,
+  requireRole("student"),
+  materialUpload.handlePdfUpload("pdf"),
+  requireActiveCourseAccess((req) => req.body?.courseId || null, {
+    message: "Your monthly payment for this course has expired. Please renew your payment to upload written answers.",
+  }),
+  uploadSubmission
+);
 
 // Student's own submission history.
 router.get("/my", requireAuth, requireRole("student"), getMySubmissions);

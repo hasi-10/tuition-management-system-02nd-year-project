@@ -203,7 +203,7 @@ function TeacherRequests() {
       <TeacherSidebar />
 
       <div className="flex-grow-1" style={{ background: t.page, minHeight: "100vh", overflowY: "auto", height: "100vh" }}>
-        <TeacherTopNavbar title="Request Management" subtitle="Send requests to the admin and track their status" />
+        <TeacherTopNavbar title="Request Management" />
 
         <div className="container-fluid p-4">
           <div className="rounded-4 p-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>

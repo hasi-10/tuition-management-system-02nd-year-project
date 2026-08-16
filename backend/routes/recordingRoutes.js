@@ -7,8 +7,18 @@ const {
   streamRecording,
   getRecordingsForStudent,
 } = require("../controllers/RecordingController");
-const requireActivePayment = require("../middleware/requireActivePayment");
+const requireActiveCourseAccess = require("../middleware/requireActiveCourseAccess");
 const { requireAuth, requireRole } = require("../middleware/auth");
+const ClassSession = require("../models/ClassSession");
+
+const RECORDING_EXPIRED =
+  "Your monthly payment for this course has expired. Please renew your payment to watch recordings.";
+
+// These recordings hang off a ClassSession, which carries the courseId.
+const sessionCourseId = async (req) => {
+  const session = await ClassSession.findById(req.params.id);
+  return session ? session.courseId : null;
+};
 
 // Upload a recording for a session — Teacher and Admin both use this same
 // endpoint/controller/model (no duplicate route, no duplicate business
@@ -25,17 +35,23 @@ router.post(
   uploadRecording
 );
 
-// Stream a recording (student, view-limited) — ?studentId=... query param
+// Stream a recording (student, view-limited). requireAuth so the viewer is
+// identified by their JWT — the old ?studentId= query param let any caller
+// name a paid student and stream the file.
 router.get(
   "/:id/recording",
-  requireActivePayment((req) => (req.query?.studentId ? { studentId: req.query.studentId } : null)),
+  requireAuth,
+  requireActiveCourseAccess(sessionCourseId, { message: RECORDING_EXPIRED }),
   streamRecording
 );
 
-// List available recordings for a student (their enrolled courses only)
+// List available recordings for a student. Identity comes from the JWT, and
+// the controller filters to the student's own courses; per-course payment
+// filtering happens inside getRecordingsForStudent so a partly-expired
+// student still sees the courses they DO pay for.
 router.get(
   "/student/:studentId/recordings",
-  requireActivePayment((req) => ({ studentId: req.params.studentId })),
+  requireAuth,
   getRecordingsForStudent
 );
 

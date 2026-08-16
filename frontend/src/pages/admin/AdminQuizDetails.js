@@ -84,7 +84,7 @@ function AdminQuizDetails() {
 <AdminSidebar />
 
 <div
-className="col-lg-9 col-xl-10"
+className="col"
 style={{
 background: darkMode ? "#2f343a" : "#eef2f7",
 height: "100vh",

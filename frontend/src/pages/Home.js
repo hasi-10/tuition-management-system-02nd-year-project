@@ -50,7 +50,7 @@ const SUBJECTS = [
 ];
 
 const WORK_STEPS = [
-  { icon: BookOpen, title: "Browse subjects", text: "Explore Physics, Chemistry, Combined Maths and Biology, taught by lecturers who specialise in each one." },
+  { icon: BookOpen, title: "Browse subjects", text: "Discover quality learning across multiple subjects, guided by lecturers who are experts in their fields." },
   { icon: CheckCircle2, title: "Choose & enrol", text: "Pick your subject and class, and enrol in a few simple steps — no paperwork, no waiting." },
   { icon: GraduationCap, title: "Learn & track", text: "Join live online lessons, study at your own pace, and keep an eye on your progress as you go." },
   { icon: Trophy, title: "Achieve", text: "Finish your course, sit with confidence, and open doors with results that speak for themselves." },
@@ -498,8 +498,7 @@ marginTop: 0,
                 with Sri Lanka's top lecturers
               </h1>
               <p style={{ color: "#a9b7d1", fontSize: 16.5, lineHeight: 1.7, marginBottom: 30, maxWidth: 480, fontFamily: "'Inter', sans-serif" }}>
-                O'Guru brings Physics, Chemistry, Combined Maths and Biology together in one place —
-                taught live, by lecturers who specialise in getting results.
+                O’Guru brings quality education together in one place — taught live by experienced lecturers who are dedicated to helping students achieve their best results.
               </p>
               <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
                 <button

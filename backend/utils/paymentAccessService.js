@@ -217,6 +217,18 @@ async function getCourseStatusForStudent(studentId, courseId) {
   };
 }
 
+// The set of courseIds this student can currently access, as strings.
+//
+// One query, one derivation — the same month-end rule as every other
+// surface. Used wherever a LIST has to be filtered down to paid courses
+// (Student Timetable, My Courses, the student's enrolled-course list)
+// rather than a single course being gated, so those callers never
+// re-implement the rule or fall back to Enrollment.status.
+async function getActiveCourseIdSet(studentId) {
+  const statuses = await getCourseStatusesForStudent(studentId);
+  return new Set(statuses.filter((s) => s.hasAccess).map((s) => String(s.courseId)));
+}
+
 // Bulk variant for list views (Admin Students, Teacher Students, Admin
 // Dashboard summary counts) — one query for every payment ever made,
 // grouped by student in memory, instead of one query per student.
@@ -272,6 +284,7 @@ module.exports = {
   getStudentPaymentStatus,
   getCourseStatusesForStudent,
   getCourseStatusForStudent,
+  getActiveCourseIdSet,
   getPaymentStatusMap,
   checkStudentPaymentAccess,
 };

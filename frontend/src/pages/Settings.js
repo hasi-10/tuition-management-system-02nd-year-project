@@ -13,6 +13,52 @@ import StudentProfileDropdown from "../components/StudentProfileDropdown";
 // Everything else (tints, muted text, dark-mode surfaces) is derived from
 // these via opacity, never a new hue. Dark mode uses navy as the page
 // background instead of black/gray.
+// The notification preferences, grouped for the UI. `key` matches the field
+// name in StudentProfile.notificationPreferences exactly, so the payload is
+// built straight from these — one place to add a preference, not three.
+// Every switch here controls a real notification event in the backend — see
+// backend/utils/notificationPreferences.js, where each key is enforced at the
+// point the notification is created. Nothing is listed that the system cannot
+// actually honour.
+const NOTIFICATION_GROUPS = [
+  {
+    title: "General",
+    items: [
+      { key: "emailNotifications", label: "Email notifications", desc: "Receive important notifications through email. Turning this off keeps them in your notification bell." },
+    ],
+  },
+  {
+    title: "Academic",
+    items: [
+      { key: "studyMaterialNotifications", label: "Study material notifications", desc: "Get notified when teachers upload new study materials." },
+    ],
+  },
+  {
+    title: "Classes",
+    items: [
+      { key: "classReminders", label: "Class reminders", desc: "Receive reminders about upcoming classes." },
+    ],
+  },
+  {
+    title: "Orders",
+    items: [
+      { key: "materialDeliveryNotifications", label: "Material delivery notifications", desc: "Get updates about printed-material orders: Approved → In Transit → Delivered." },
+    ],
+  },
+  {
+    title: "System",
+    items: [
+      { key: "systemAnnouncements", label: "System announcements", desc: "Class cancellations, reschedules and extra classes." },
+    ],
+  },
+];
+
+// Everything on by default — matches the schema defaults, so the UI and the
+// database agree for a student who has never opened this page.
+const DEFAULT_PREFS = Object.fromEntries(
+  NOTIFICATION_GROUPS.flatMap((g) => g.items.map((i) => [i.key, true]))
+);
+
 const COLORS = {
   primary: "#FF9204",
   navy: "#001845",
@@ -21,11 +67,17 @@ const COLORS = {
 };
 
 function Settings() {
+  const [prefs, setPrefs] = useState(DEFAULT_PREFS);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsMessage, setPrefsMessage] = useState(null);
+
   const [formData, setFormData] = useState({
     fullName: "",
     email: "",
     phone: "",
     grade: "",
+    // Used as the delivery address on printed-material orders.
+    address: "",
     profileImage: "",
   });
   const [selectedImage, setSelectedImage] = useState(null);
@@ -90,8 +142,38 @@ function Settings() {
       const email = localStorage.getItem("email");
       const res = await API.get(`/profile/${email}`);
       setFormData(res.data.data);
+
+      // Saved preferences come back on the profile itself, so this is what
+      // makes them survive a refresh and a fresh login. Anything the stored
+      // document doesn't carry falls back to the DEFAULT_PREFS (all on),
+      // which is how profiles created before this feature behave.
+      const saved = res.data.data?.notificationPreferences;
+      if (saved) setPrefs({ ...DEFAULT_PREFS, ...saved });
     } catch (error) {
       console.log(error);
+    }
+  };
+
+  const handleSavePreferences = async () => {
+    setSavingPrefs(true);
+    setPrefsMessage(null);
+    try {
+      const email = localStorage.getItem("email");
+      const res = await API.put("/profile/notifications", { email, preferences: prefs });
+      // Re-seed from the server's response so the switches reflect what was
+      // actually stored, not just what was clicked.
+      if (res.data?.data) setPrefs({ ...DEFAULT_PREFS, ...res.data.data });
+      setPrefsMessage({ ok: true, text: "Notification settings saved successfully." });
+    } catch (error) {
+      console.log(error);
+      setPrefsMessage({
+        ok: false,
+        text:
+          error.response?.data?.message ||
+          "Could not save your notification settings. Please try again.",
+      });
+    } finally {
+      setSavingPrefs(false);
     }
   };
 
@@ -220,36 +302,75 @@ function Settings() {
                 Notification settings
               </h5>
 
-              {[
-                "Email notifications",
-                "Quiz notifications",
-                "Class reminders",
-              ].map((label, i) => (
-                <div
-                  key={i}
-                  className="d-flex align-items-center justify-content-between py-3"
-                  style={{
-                    borderBottom:
-                      i < 2 ? `1px solid ${t.border}` : "none",
-                  }}
-                >
-                  <span style={{ fontSize: "14px", color: t.text }}>{label}</span>
-                  <div className="form-check form-switch mb-0">
-                    <input
-                      className="form-check-input"
-                      type="checkbox"
-                      defaultChecked
-                      style={{ cursor: "pointer" }}
-                    />
+              {NOTIFICATION_GROUPS.map((group) => (
+                <div key={group.title} className="mb-4">
+                  <div
+                    className="fw-bold mb-2"
+                    style={{
+                      fontSize: 11.5,
+                      letterSpacing: ".08em",
+                      textTransform: "uppercase",
+                      color: COLORS.primary,
+                    }}
+                  >
+                    {group.title}
                   </div>
+
+                  {group.items.map((item, i) => (
+                    <div
+                      key={item.key}
+                      className="d-flex align-items-start justify-content-between gap-3 py-3"
+                      style={{
+                        borderBottom:
+                          i < group.items.length - 1 ? `1px solid ${t.border}` : "none",
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 14, color: t.text, fontWeight: 600 }}>
+                          {item.label}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: t.textMuted, marginTop: 2 }}>
+                          {item.desc}
+                        </div>
+                      </div>
+                      <div className="form-check form-switch mb-0 flex-shrink-0">
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          role="switch"
+                          checked={!!prefs[item.key]}
+                          onChange={(e) =>
+                            setPrefs((p) => ({ ...p, [item.key]: e.target.checked }))
+                          }
+                          style={{ cursor: "pointer" }}
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ))}
 
+              {prefsMessage && (
+                <div
+                  className="rounded-3 px-3 py-2 mb-3"
+                  style={{
+                    background: prefsMessage.ok ? "rgba(16,185,129,.12)" : "rgba(239,68,68,.12)",
+                    color: prefsMessage.ok ? "#10b981" : "#ef4444",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  {prefsMessage.text}
+                </div>
+              )}
+
               <button
-                className="btn rounded-pill fw-bold border-0 mt-4"
+                className="btn rounded-pill fw-bold border-0 mt-2"
                 style={{ ...primaryBtn, fontSize: "14px", padding: "10px 28px" }}
+                disabled={savingPrefs}
+                onClick={handleSavePreferences}
               >
-                Save notification settings
+                {savingPrefs ? "Saving…" : "Save notification settings"}
               </button>
             </div>
           )}
@@ -461,6 +582,32 @@ function Settings() {
                           background: t.surfaceSoft,
                           color: t.text,
                           border: `1px solid ${t.border}`,
+                        }}
+                      />
+                    </div>
+
+                    {/* Delivery address — copied onto a printed-material order
+                        when one is placed, and shown to the admin on Delivery
+                        Tracking. Without it that column is empty. */}
+                    <div className="col-12 mb-4">
+                      <label
+                        className="fw-bold mb-2 d-block"
+                        style={{ fontSize: "13px", color: t.text }}
+                      >
+                        Delivery address
+                      </label>
+                      <textarea
+                        name="address"
+                        rows={2}
+                        value={formData.address}
+                        onChange={handleChange}
+                        placeholder="Where printed materials should be delivered"
+                        className="form-control rounded-4"
+                        style={{
+                          background: t.surfaceSoft,
+                          color: t.text,
+                          border: `1px solid ${t.border}`,
+                          resize: "vertical",
                         }}
                       />
                     </div>

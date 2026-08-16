@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { resolveLocalFile, streamFileToResponse } = require("../utils/localFileStream");
 const mongoose = require("mongoose");
 
 const StudentMaterialSubmission = require("../models/StudentMaterialSubmission");
@@ -45,10 +46,11 @@ const uploadSubmission = async (req, res) => {
     const [course, material, enrollment] = await Promise.all([
       Course.findById(courseId),
       StudyMaterial.findById(studyMaterialId),
-      // The real enrollment/access check — a student can only submit for a
-      // course they are actively enrolled in, exactly like every other
-      // student-facing action in this app.
-      Enrollment.findOne({ studentId, courseId, status: "Active" }),
+      // Membership only. Whether that access is still current is decided by
+      // the route's requireActiveCourseAccess gate, which computes it from
+      // the payment's month-end expiry against the clock — the stored
+      // status flag can lag and would otherwise block a paid student.
+      Enrollment.findOne({ studentId, courseId }),
     ]);
 
     if (!course) return res.status(404).json({ success: false, message: "Course not found." });
@@ -245,15 +247,16 @@ const resolveAndSendSubmissionFile = async (req, res, { inline }) => {
       return file.stream.pipe(res);
     }
 
-    // Legacy local-disk fallback.
-    const filePath = path.join(FILES_DIR, path.basename(submission.fileUrl || ""));
-    if (!fs.existsSync(filePath)) {
+    // Legacy local-disk fallback. Same guard as StudyMaterialController: a
+    // blank fileUrl would otherwise resolve to FILES_DIR and crash the server.
+    const filePath = resolveLocalFile(FILES_DIR, submission.fileUrl);
+    if (!filePath) {
       return res.status(404).json({ success: false, message: "This submission's file is no longer available." });
     }
 
     res.setHeader("Content-Type", submission.mimeType || "application/pdf");
     res.setHeader("Content-Disposition", contentDisposition);
-    fs.createReadStream(filePath).pipe(res);
+    streamFileToResponse(filePath, res);
   } catch (err) {
     console.log(err);
     res.status(500).json({ success: false, message: "Unable to download this submission. Please try again." });

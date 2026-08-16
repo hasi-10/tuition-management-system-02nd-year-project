@@ -6,6 +6,8 @@ const Notification = require("../models/Notification");
 const Teacher = require("../models/Teacher/teacher");
 const transporter = require("../config/email");
 const { combineDateAndTime, toDateStr, parseLocalDate } = require("./timeHelpers");
+const { resolveNotificationTargets } = require("./notificationPreferences");
+const { notifyCourseTeacher } = require("./notifyCourseTeacher");
 
 const {
   createCalendarEvent,
@@ -207,10 +209,17 @@ async function handleCourseReschedule(course) {
   const title = `${course.subject} class rescheduled`;
   const message = `Your ${course.subject} class has been rescheduled to ${course.day} ${newDateLabel}, ${course.startTime} - ${course.endTime}.`;
 
+  const targets = await resolveNotificationTargets(
+    enrollments.map((e) => e.studentId?._id),
+    "systemAnnouncements"
+  );
+
   await Promise.all(
     enrollments
       .filter((e) => e.studentId)
       .map(async (enrollment) => {
+        if (!targets.wantsNotification(enrollment.studentId._id)) return;
+
         await Notification.create({
           studentId: enrollment.studentId._id,
           type: "ClassRescheduled",
@@ -220,7 +229,7 @@ async function handleCourseReschedule(course) {
           sessionId: session._id,
         });
 
-        if (enrollment.studentId.email) {
+        if (enrollment.studentId.email && targets.wantsEmail(enrollment.studentId._id)) {
           try {
             await transporter.sendMail({
               from: process.env.EMAIL_USER,
@@ -234,6 +243,16 @@ async function handleCourseReschedule(course) {
         }
       })
   );
+
+  await notifyCourseTeacher({
+    teacherId: course.teacherId,
+    preferenceKey: "classChanges",
+    type: "ClassRescheduled",
+    title,
+    message,
+    courseId: course._id,
+    sessionId: session._id,
+  });
 }
 
 // Creates a one-off extra/make-up ClassSession for a teacher's real
@@ -289,10 +308,17 @@ async function scheduleAdHocSession({ teacherId, grade, classType, date, startTi
   const title = `New ${course.subject} class scheduled`;
   const message = `An extra ${course.subject} class has been scheduled on ${dateLabel}, ${startTime} - ${endTime}.`;
 
+  const targets = await resolveNotificationTargets(
+    enrollments.map((e) => e.studentId?._id),
+    "systemAnnouncements"
+  );
+
   await Promise.all(
     enrollments
       .filter((e) => e.studentId)
       .map(async (enrollment) => {
+        if (!targets.wantsNotification(enrollment.studentId._id)) return;
+
         await Notification.create({
           studentId: enrollment.studentId._id,
           type: "General",
@@ -302,7 +328,7 @@ async function scheduleAdHocSession({ teacherId, grade, classType, date, startTi
           sessionId: session._id,
         });
 
-        if (enrollment.studentId.email) {
+        if (enrollment.studentId.email && targets.wantsEmail(enrollment.studentId._id)) {
           try {
             await transporter.sendMail({
               from: process.env.EMAIL_USER,
@@ -316,6 +342,16 @@ async function scheduleAdHocSession({ teacherId, grade, classType, date, startTi
         }
       })
   );
+
+  await notifyCourseTeacher({
+    teacherId: course.teacherId,
+    preferenceKey: "classChanges",
+    type: "General",
+    title,
+    message,
+    courseId: course._id,
+    sessionId: session._id,
+  });
 
   return session;
 }
@@ -351,10 +387,17 @@ async function sendUpcomingReminders() {
     const title = `Upcoming ${course.subject} class`;
     const message = `Your ${course.subject} class starts soon (${sessionDateLabel} at ${sessionStartTime}).`;
 
+    const targets = await resolveNotificationTargets(
+      enrollments.map((e) => e.studentId?._id),
+      "classReminders"
+    );
+
     await Promise.all(
       enrollments
         .filter((e) => e.studentId)
         .map(async (enrollment) => {
+          if (!targets.wantsNotification(enrollment.studentId._id)) return;
+
           await Notification.create({
             studentId: enrollment.studentId._id,
             type: "ClassReminder",
@@ -364,7 +407,7 @@ async function sendUpcomingReminders() {
             sessionId: session._id,
           });
 
-          if (enrollment.studentId.email) {
+          if (enrollment.studentId.email && targets.wantsEmail(enrollment.studentId._id)) {
             try {
               await transporter.sendMail({
                 from: process.env.EMAIL_USER,
@@ -380,9 +423,42 @@ async function sendUpcomingReminders() {
         })
     );
 
+    await notifyCourseTeacher({
+      teacherId: course.teacherId,
+      preferenceKey: "classReminders",
+      type: "ClassReminder",
+      title,
+      message,
+      courseId: course._id,
+      sessionId: session._id,
+    });
+
+    // Set only after everyone has been notified, so a crash mid-way retries
+    // the whole session next tick rather than silently skipping it.
     session.reminderSent = true;
     await session.save();
   }
+}
+
+// Marks enrollments whose paid period has ended as Expired.
+//
+// HOUSEKEEPING ONLY. Every access decision — route gates, timetable, course
+// lists — is computed live from the payment's month-end expiry against the
+// current clock, so authorization is already correct the instant a month
+// ends whether or not this has run. What this fixes is the stored flag going
+// stale, which teacher/admin roster views and analytics read.
+//
+// Nothing is deleted: the enrollment row, its payment and all history stay.
+async function expireEndedEnrollments() {
+  const result = await Enrollment.updateMany(
+    { status: "Active", activeUntil: { $lt: new Date() } },
+    { $set: { status: "Expired" } }
+  );
+
+  if (result.modifiedCount) {
+    console.log(`[enrollmentCleanup] Marked ${result.modifiedCount} enrollment(s) Expired.`);
+  }
+  return result.modifiedCount;
 }
 
 // Runs once at server boot (so sessions exist immediately, not just after
@@ -392,6 +468,19 @@ function startSessionScheduler() {
   ensureUpcomingSessions().catch((err) =>
     console.log("Session generation error:", err.message)
   );
+
+  expireEndedEnrollments().catch((err) =>
+    console.log("Enrollment expiry error:", err.message)
+  );
+
+  // Hourly. A paid period always ends at 23:59:59.999 on the last day of the
+  // month, so an hourly tick brings the stored flag in line shortly after
+  // midnight without needing a precise midnight job.
+  cron.schedule("5 * * * *", () => {
+    expireEndedEnrollments().catch((err) =>
+      console.log("Enrollment expiry error:", err.message)
+    );
+  });
 
   cron.schedule("0 2 * * *", () => {
     ensureUpcomingSessions().catch((err) =>
@@ -404,12 +493,52 @@ function startSessionScheduler() {
       console.log("Reminder job error:", err.message)
     );
   });
+
+  // Hourly so a finished class disappears within the hour of its 1-day
+  // retention expiring, without waiting for an admin to open the page.
+  cron.schedule("0 * * * *", () => {
+    purgeFinishedSessions().catch((err) =>
+      console.log("Finished-session cleanup error:", err.message)
+    );
+  });
+}
+
+// Removes ended/cancelled classes once they are more than a day old.
+//
+// "Ended" is stored as status "Completed" and "Cancelled" as "Cancelled"
+// (models/ClassSession.js) — those are the ONLY two statuses touched here.
+// A "Scheduled" session is never deleted, so Live and Upcoming classes are
+// untouched no matter how old the record is.
+//
+// Age is measured from updatedAt, which is when the session actually reached
+// its final state, falling back to the class date for older rows that predate
+// timestamps. Deleting is a plain deleteMany on existing documents — no new
+// collection and no duplicate records.
+const FINISHED_RETENTION_HOURS = 24;
+
+async function purgeFinishedSessions() {
+  const cutoff = new Date(Date.now() - FINISHED_RETENTION_HOURS * 60 * 60 * 1000);
+
+  const result = await ClassSession.deleteMany({
+    status: { $in: ["Completed", "Cancelled"] },
+    $or: [
+      { updatedAt: { $lt: cutoff } },
+      { updatedAt: { $exists: false }, date: { $lt: cutoff } },
+    ],
+  });
+
+  if (result.deletedCount) {
+    console.log(`[sessionCleanup] Removed ${result.deletedCount} ended/cancelled class(es) older than ${FINISHED_RETENTION_HOURS}h.`);
+  }
+  return result.deletedCount;
 }
 
 module.exports = {
   startSessionScheduler,
   ensureUpcomingSessions,
   sendUpcomingReminders,
+  purgeFinishedSessions,
+  expireEndedEnrollments,
   handleCourseReschedule,
   scheduleAdHocSession,
   nextDateForDay,

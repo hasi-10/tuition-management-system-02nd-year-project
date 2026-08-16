@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Bell } from "react-bootstrap-icons";
+import NotificationBell from "../NotificationBell";
 import API from "../../services/api";
 import AdminProfileDropdown from "./AdminProfileDropdown";
 
@@ -19,6 +19,57 @@ function AdminTopNavbar({ title, subtitle }) {
   });
 
   const [darkMode, setDarkMode] = useState(false);
+
+  // ---- notifications ----
+  // Teacher/admin notifications are addressed with `recipientId` (students
+  // use `studentId`) — same collection, same endpoints, no second system.
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    loadNotifications();
+    const interval = setInterval(loadNotifications, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const loadNotifications = async () => {
+    try {
+      const userId = localStorage.getItem("userId");
+      if (!userId) return;
+      const res = await API.get(`/notifications/recipient/${userId}`);
+      setNotifications(res.data.data || []);
+      setUnreadCount(res.data.unreadCount || 0);
+    } catch (err) {
+      console.log(err);
+    }
+  };
+
+  // Patches the single record locally instead of re-fetching, so the clicked
+  // row is not yanked out from under its slide-out animation.
+  const handleNotificationClick = async (n) => {
+    if (n.isRead) return;
+    try {
+      await API.put(`/notifications/${n._id}/read`);
+      setNotifications((prev) => prev.map((x) => (x._id === n._id ? { ...x, isRead: true } : x)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+    } catch (err) {
+      console.log(err);
+    }
+  };
+
+  // Persists the dismissal after the animation. Reuses the existing
+  // PUT /notifications/:id/dismiss — it already resolves recipientId owners,
+  // so no admin-specific endpoint was needed.
+  const handleDismiss = async (n) => {
+    try {
+      await API.put(`/notifications/${n._id}/dismiss`);
+      setNotifications((prev) => prev.filter((x) => x._id !== n._id));
+      return true;
+    } catch (err) {
+      console.log(err);
+      return false;
+    }
+  };
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
@@ -61,23 +112,13 @@ function AdminTopNavbar({ title, subtitle }) {
       </div>
 
       <div className="d-flex align-items-center gap-4">
-        <div
-          className="position-relative d-flex align-items-center justify-content-center rounded-circle"
-          style={{ width: "42px", height: "42px", background: t.surfaceSoft, cursor: "pointer" }}
-        >
-          <Bell size={18} color={COLORS.navy} />
-          <span
-            className="position-absolute rounded-circle"
-            style={{
-              width: "9px",
-              height: "9px",
-              top: "9px",
-              right: "10px",
-              background: COLORS.primary,
-              border: `2px solid ${t.surface}`,
-            }}
-          />
-        </div>
+        <NotificationBell
+          darkMode={darkMode}
+          items={notifications}
+          unreadCount={unreadCount}
+          onOpenItem={handleNotificationClick}
+          onDismiss={handleDismiss}
+        />
 
         <AdminProfileDropdown
           fullName={admin.fullName || "Administrator"}

@@ -203,7 +203,7 @@ function TeacherStudent() {
         }}
       >
         {/* Top Navbar */}
-        <TeacherTopNavbar title="My students" subtitle="Dashboard > My students" />
+        <TeacherTopNavbar title="My students" />
 
         {/* Main Content */}
         <div className="container-fluid px-4 py-4">

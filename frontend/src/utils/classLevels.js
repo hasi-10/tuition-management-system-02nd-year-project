@@ -49,3 +49,19 @@ export function formatGradeLabel(value) {
   if (isALBatch(value)) return value;
   return value.toString().startsWith("Grade ") ? value.toString() : `Grade ${value}`;
 }
+
+// The full class label a student belongs to, combining the grade/batch with
+// its class type:
+//   "7"                            -> "Grade 7"
+//   "2027 A/L Batch" + "Theory"    -> "2027 A/L Batch - Theory"
+//   "2027 A/L Batch" + "Revision"  -> "2027 A/L Batch - Revision"
+//
+// Built on formatGradeLabel so the "Grade Grade 7" double-prefix guard and
+// the A/L-batch handling are not reimplemented. O/L courses normally carry
+// no classType, in which case the grade alone is returned.
+export function formatClassLabel(grade, classType) {
+  const base = formatGradeLabel(grade);
+  if (!base) return "";
+  const type = (classType || "").toString().trim();
+  return type ? `${base} - ${type}` : base;
+}

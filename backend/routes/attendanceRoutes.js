@@ -9,6 +9,7 @@ const router = express.Router();
 const { getClassAttendance } = require("../controllers/AttendanceReportController");
 const { joinAttendance, leaveAttendance, getStudentAttendance } = require("../controllers/attendanceController");
 const requireActivePayment = require("../middleware/requireActivePayment");
+const { attachUserIfPresent, pinStudentParam } = require("../middleware/auth");
 
 router.post(
   "/join",
@@ -23,6 +24,8 @@ router.post(
 router.patch("/leave", leaveAttendance);
 router.get(
   "/student/:studentId",
+  attachUserIfPresent,
+  pinStudentParam("studentId"),
   requireActivePayment((req) => ({ studentId: req.params.studentId })),
   getStudentAttendance
 );

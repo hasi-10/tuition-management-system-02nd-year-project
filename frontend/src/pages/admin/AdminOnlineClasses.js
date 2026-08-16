@@ -406,7 +406,7 @@ function AdminOnlineClasses() {
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+        <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title="Online classes" subtitle="Monitor and manage all live and recorded sessions" />
 
           <div className="container-fluid p-4">

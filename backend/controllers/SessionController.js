@@ -8,6 +8,8 @@ const transporter = require("../config/email");
 const { combineDateAndTime } = require("../utils/timeHelpers");
 const { deleteCalendarEvent } = require("../services/googleCalendarService");
 const { scheduleAdHocSession } = require("../utils/sessionScheduler");
+const { resolveNotificationTargets } = require("../utils/notificationPreferences");
+const { notifyCourseTeacher } = require("../utils/notifyCourseTeacher");
 const {
   LATE_AFTER_MINUTES,
   LEFT_EARLY_THRESHOLD,
@@ -47,7 +49,10 @@ async function bestEffortDeleteCalendarEvent({ teacherId, calendarEventId }) {
 // =================================
 const joinSession = async (req, res) => {
   try {
-    const { studentId } = req.body;
+    // A student always joins as themselves — taken from the verified JWT, not
+    // the request body, so attendance cannot be marked for someone else and
+    // the payment gate cannot be sidestepped by naming a paid classmate.
+    const studentId = req.user?.role === "student" ? req.user.id : req.body.studentId;
 
     if (!studentId) {
       return res.status(400).json({
@@ -74,10 +79,11 @@ const joinSession = async (req, res) => {
       });
     }
 
+    // Membership only — whether the paid period is still current is decided
+    // by the route's requireActiveCourseAccess gate, computed from the clock.
     const enrollment = await Enrollment.findOne({
       studentId,
       courseId: course._id,
-      status: "Active",
     });
 
     if (!enrollment) {
@@ -215,10 +221,19 @@ const cancelSession = async (req, res) => {
       ? `Your ${course.subject} class on ${sessionDateLabel} has been cancelled: ${reason}`
       : `Your ${course.subject} class on ${sessionDateLabel} has been cancelled.`;
 
+    // A cancellation is a system announcement. One query decides for every
+    // recipient at once; students who opted out are skipped individually.
+    const targets = await resolveNotificationTargets(
+      enrollments.map((e) => e.studentId?._id),
+      "systemAnnouncements"
+    );
+
     await Promise.all(
       enrollments
         .filter((e) => e.studentId)
         .map(async (enrollment) => {
+          if (!targets.wantsNotification(enrollment.studentId._id)) return;
+
           await Notification.create({
             studentId: enrollment.studentId._id,
             type: "ClassCancelled",
@@ -228,7 +243,7 @@ const cancelSession = async (req, res) => {
             sessionId: session._id,
           });
 
-          if (enrollment.studentId.email) {
+          if (enrollment.studentId.email && targets.wantsEmail(enrollment.studentId._id)) {
             try {
               await transporter.sendMail({
                 from: process.env.EMAIL_USER,
@@ -243,6 +258,19 @@ const cancelSession = async (req, res) => {
           }
         })
     );
+
+    // The teacher whose class this is gets told too, gated by their own
+    // "Class changes" preference. Runs after the student loop and creates
+    // exactly one notification, so nothing above is duplicated.
+    await notifyCourseTeacher({
+      teacherId: course.teacherId,
+      preferenceKey: "classChanges",
+      type: "ClassCancelled",
+      title,
+      message,
+      courseId: course._id,
+      sessionId: session._id,
+    });
 
     res.json({
       success: true,

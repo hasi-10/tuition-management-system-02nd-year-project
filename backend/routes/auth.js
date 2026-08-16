@@ -67,13 +67,39 @@ router.post("/login", async (req, res) => {
 
 
 // TEMPORARY ADMIN LOGIN
+// Credentials are unchanged. What changed is the identity handed back: this
+// used to issue the literal string "temp-admin" as the user id, which is not
+// an ObjectId — so nothing could ever be addressed to the admin. Concretely:
+//
+//   * GET /api/notifications/recipient/temp-admin returned HTTP 500
+//     ("Cast to ObjectId failed"), which the admin bell hit every 30s.
+//   * User.find({ role: "admin" }) matched nothing, so the one admin-facing
+//     notification (PrintedMaterialRequested) was never actually created.
+//   * There was no admin document, so admin settings had nowhere to persist.
+//
+// The admin is now backed by a real User document, created on first login and
+// reused thereafter. Nothing else about the login contract changes: same
+// credentials, same response shape, same role.
 if (
   email === "admin@gmail.com" &&
   password === "admin123"
 ) {
+  let adminUser = await User.findOne({ email: "admin@gmail.com", role: "admin" });
+
+  if (!adminUser) {
+    adminUser = await User.create({
+      name: "Administrator",
+      email: "admin@gmail.com",
+      // Stored hashed like every other account. The branch above is still what
+      // authenticates this login, so this is not a second way in.
+      password: await bcrypt.hash("admin123", 10),
+      role: "admin",
+    });
+  }
+
   const token = jwt.sign(
     {
-      id: "temp-admin",
+      id: adminUser._id,
       role: "admin",
     },
     "secretkey"
@@ -82,9 +108,9 @@ if (
   return res.json({
     token,
     role: "admin",
-    userId: "temp-admin",
-    email: "admin@gmail.com",
-    name: "Administrator",
+    userId: adminUser._id,
+    email: adminUser.email,
+    name: adminUser.name,
   });
 }
 

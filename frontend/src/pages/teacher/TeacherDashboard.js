@@ -212,8 +212,7 @@ function TeacherDashboard() {
       >
         {/* ================= TOP NAVBAR ================= */}
         <TeacherTopNavbar
-          title={`${greeting}${teacher.fullName ? `, ${teacher.fullName.split(" ")[0]}` : ""}`}
-          subtitle="Here's what's happening with your classes today."
+          title={`${greeting}${teacher.fullName ? `, ${teacher.fullName.split(" ")[0]}` : ""}`}
         />
 
         <div className="container-fluid p-4">

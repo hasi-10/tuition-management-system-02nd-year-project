@@ -8,6 +8,7 @@ import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 
 import slip from "../../assets/payment-slip.jpg";
+import { BankSlipThumbnail, BankSlipModal } from "../../components/BankSlipViewer";
 
 function PaymentDetails() {
 
@@ -16,6 +17,12 @@ function PaymentDetails() {
   const [darkMode, setDarkMode] = useState(false);
 
   const [payment, setPayment] = useState(null);
+  // Full-size bank-slip lightbox. Holds the image URL, or null when closed.
+  const [zoomedSlip, setZoomedSlip] = useState(null);
+  // Set when the slip file 404s. Some older payments reference an upload that
+  // is no longer on disk; without this the page shows a broken-image icon and
+  // the popup opens onto nothing.
+  const [slipMissing, setSlipMissing] = useState(false);
 
   const { id } = useParams();
 
@@ -41,6 +48,11 @@ function PaymentDetails() {
     loadPayment();
   }, [id]);
 
+  // Escape handling lives inside BankSlipModal.
+
+  // Slip URL/PDF detection now lives in components/BankSlipViewer.js, shared
+  // with the Admin Payments panel and the Teacher payment modal.
+
   if (!payment) {
     return (
       <div className="text-center mt-5">
@@ -58,7 +70,7 @@ function PaymentDetails() {
         <AdminSidebar />
 
         <div
-          className="col-lg-9 col-xl-10"
+          className="col"
           style={{
             background: darkMode ? "#2f343a" : "#eef2f7",
             height: "100vh",
@@ -241,25 +253,26 @@ function PaymentDetails() {
                 {payment.paymentMethod === "Bank Deposit" ? (
 
                   <>
+                    {/* Shared viewer — same image / PDF / missing-file
+                        behaviour as the Admin Payments panel. */}
                     <div className="text-center">
-                      <img
-                        src={
-                          payment?.slipImage
-                            ? `http://localhost:5000/uploads/${payment.slipImage}`
-                            : slip
-                        }
-                        alt="Bank Slip"
-                        className="img-fluid rounded-4 shadow"
-                        style={{
-                          maxHeight: "650px",
-                          objectFit: "contain",
-                        }}
+                      <BankSlipThumbnail
+                        slipImage={payment.slipImage}
+                        fallbackSrc={slip}
+                        missing={slipMissing}
+                        onMissing={() => setSlipMissing(true)}
+                        onOpen={() => setZoomedSlip(true)}
+                        height={650}
+                        border={darkMode ? "1px solid #495057" : "1px solid #dee2e6"}
+                        muted={darkMode ? "#d1d5db" : "#6c757d"}
                       />
                     </div>
 
                     <div className="text-center mt-3">
                       <small>
-                        Please verify the uploaded bank slip before approving.
+                        {slipMissing
+                          ? "Please verify the uploaded bank slip before approving."
+                          : "Click the slip to view it full size. Please verify it before approving."}
                       </small>
                     </div>
                   </>
@@ -428,6 +441,20 @@ function PaymentDetails() {
         </div>
 
       </div>
+
+      {/* ================= BANK SLIP LIGHTBOX =================
+          Renders the SAME uploaded image, just unconstrained. Closes on
+          backdrop click, the X, or Escape. objectFit: contain keeps the
+          slip's aspect ratio so text on it stays readable. */}
+      {/* Shared full-screen popup — identical on Admin Payments and the
+          Teacher payment modal. */}
+      <BankSlipModal
+        slipImage={payment.slipImage}
+        fallbackSrc={slip}
+        open={!!zoomedSlip}
+        onClose={() => setZoomedSlip(null)}
+        darkMode={darkMode}
+      />
 
     </div>
 

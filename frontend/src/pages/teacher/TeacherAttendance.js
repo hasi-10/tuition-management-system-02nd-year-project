@@ -357,7 +357,7 @@ function TeacherAttendance() {
       <TeacherSidebar />
 
       <div className="flex-grow-1" style={{ background: BRAND.bg, minHeight: "100vh" }}>
-        <TeacherTopNavbar title="Class Attendance" subtitle="Attendance for this scheduled class" />
+        <TeacherTopNavbar title="Class Attendance" />
 
         <div className="container-fluid p-4">
           <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">

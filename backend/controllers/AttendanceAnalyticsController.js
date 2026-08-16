@@ -194,10 +194,14 @@ const getTeacherAttendanceAnalytics = async (req, res) => {
     // student who never joined a single class still gets a 0% entry here
     // instead of being invisible, since totalPossible is seeded from
     // enrollment, not from Attendance rows. ----
+    // courseById supplies start/end times for any session that predates
+    // ClassSession storing its own, so the time-based percentage always has
+    // a scheduled duration to measure against.
     const perStudentCourseStats = buildPerStudentCourseStats({
       sessions,
       attendanceRows,
       enrolledStudentsByCourse: studentsByCourse,
+      courseById: Object.fromEntries(courses.map((c) => [c._id.toString(), c])),
     });
 
     const mergedByStudent = new Map();

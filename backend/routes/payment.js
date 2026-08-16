@@ -3,6 +3,8 @@ const multer = require("multer");
 
 const router = express.Router();
 
+const { requireAuth, requireRole } = require("../middleware/auth");
+
 const {
   createPaymentIntent,
   savePayment,
@@ -47,8 +49,12 @@ router.post(
 // ADMIN ROUTES
 // =========================
 
-// Get all payments
-router.get("/", getAllPayments);
+// Get all payments — every payment record in the system, including student
+// names, email addresses and amounts. This was completely unauthenticated:
+// anyone could read the lot. Only the Admin Payments page consumes it, so it
+// is now admin-only. requireAuth answers 401, requireRole("admin") answers
+// 403, matching every other admin-only route here.
+router.get("/", requireAuth, requireRole("admin"), getAllPayments);
 
 // Get one payment by ID
 router.get("/details/:id", getPaymentById);
@@ -58,7 +64,10 @@ router.get("/details/:id", getPaymentById);
 // =========================
 
 // Get all payments for a teacher
-router.get("/teacher/:teacherId", getPaymentsByTeacher);
+// Requires a real JWT: the controller then checks the :teacherId is the
+// caller's own teacher record (admins excepted). Only the Teacher Payment
+// page calls this route, so nothing else is affected.
+router.get("/teacher/:teacherId", requireAuth, getPaymentsByTeacher);
 
 // Approve payment
 router.put("/approve/:id", approvePayment);

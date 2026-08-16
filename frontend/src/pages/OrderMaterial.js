@@ -22,6 +22,7 @@ import {
   PlusLg,
   CheckLg,
   XLg,
+  Trash,
 } from "react-bootstrap-icons";
 
 // Same four-color brand palette every other page in this project uses.
@@ -142,29 +143,29 @@ function OrderMaterial() {
         // The teacher-scoped submissions endpoint already derives the
         // teacherId from the JWT, so a teacher can only ever receive
         // submissions tied to their own classes.
-        const [coursesRes, matsRes, reqRes, subsRes] = await Promise.all([
+        // No material-requests call here: this page is the material catalogue.
+        // Requests and their delivery status live on Delivery Tracking.
+        const [coursesRes, matsRes, subsRes] = await Promise.all([
           API.get(`/courses/teacher/${teacherId}`),
           API.get(`/study-materials/teacher/${teacherId}`),
-          API.get(`/material-requests/teacher/${teacherId}`),
           API.get("/student-submissions/teacher"),
         ]);
 
         const courseList = coursesRes.data?.data || coursesRes.data || [];
         setCourses(courseList);
         setMaterials((matsRes.data?.data || []).filter((m) => m.hasPrintedVersion));
-        setOrders(reqRes.data?.data || []);
         setSubmissions(subsRes.data?.data || []);
       } else {
-        const [coursesRes, matsRes, reqRes, subsRes] = await Promise.all([
+        // Same here — the admin's request list moved to Delivery Tracking, so
+        // this page no longer fetches material requests at all.
+        const [coursesRes, matsRes, subsRes] = await Promise.all([
           API.get("/courses"),
           API.get("/study-materials"),
-          API.get("/material-requests"),
           API.get("/student-submissions"),
         ]);
 
         setCourses(coursesRes.data?.data || coursesRes.data || []);
         setMaterials((matsRes.data?.data || []).filter((m) => m.hasPrintedVersion));
-        setOrders(reqRes.data?.data || []);
         setSubmissions(subsRes.data?.data || []);
       }
     } catch (err) {
@@ -194,36 +195,45 @@ function OrderMaterial() {
     }
   };
 
-  // ---- admin actions: the whole delivery lifecycle ----
-  const act = async (order, fn, failMessage) => {
-    setActing(order._id);
+  // ---- teacher/admin action: delete a printed material ----
+  //
+  // Reuses the existing DELETE /api/study-materials/:id, which also removes
+  // the stored PDF and cover image. Delivery records are NOT touched: a
+  // MaterialRequest copies the lesson title, subject, grade and address at
+  // order time, so parcels already in the pipeline keep showing correctly on
+  // Delivery Tracking after the catalogue entry is gone.
+  //
+  // The backend independently enforces that a teacher may only delete their
+  // own material (an admin may delete any), so this button is not the only
+  // thing standing between a teacher and someone else's upload.
+  const deleteMaterial = async (material) => {
+    const ok = window.confirm(
+      `Delete "${material.lessonTitle}"?\n\n` +
+        "This permanently removes the printed material and its uploaded PDF and cover image. " +
+        "Delivery records for copies already ordered are kept.\n\nThis cannot be undone."
+    );
+    if (!ok) return;
+
+    setActing(material._id);
     try {
-      await fn();
-      await loadAll();
+      await API.delete(`/study-materials/${material._id}`);
+      // Drop it locally rather than refetching everything — the rest of the
+      // page's data is unaffected by this one removal.
+      setMaterials((list) => list.filter((m) => m._id !== material._id));
+      // If its details panel happened to be open, close it.
+      setDetailMaterial((current) => (current && current._id === material._id ? null : current));
     } catch (err) {
       console.log(err);
-      alert(err.response?.data?.message || failMessage);
+      alert(err.response?.data?.message || "Could not delete this material. Please try again.");
     } finally {
       setActing(null);
     }
   };
 
-  const approve = (order) =>
-    act(order, () => API.put(`/material-requests/${order._id}/approve`, { reviewedBy: "admin" }), "Failed to approve this request.");
-
-  const reject = (order) => {
-    const reason = window.prompt("Reason for rejecting this request (optional):") || "";
-    return act(
-      order,
-      () => API.put(`/material-requests/${order._id}/reject`, { reviewedBy: "admin", rejectionReason: reason }),
-      "Failed to reject this request."
-    );
-  };
-
-  // The backend enforces the same one-step-at-a-time rule, so these buttons
-  // can only ever offer the transition that is actually legal next.
-  const advance = (order, status) =>
-    act(order, () => API.put(`/material-requests/${order._id}/status`, { status }), "Failed to update the delivery status.");
+  // NOTE: the approve/reject/advance handlers that used to live here were
+  // moved to Admin -> Delivery Tracking, which now owns the whole lifecycle
+  // (Requested -> Approved -> In Transit -> Delivered). They called the same
+  // endpoints and are unchanged there, so student notifications are unaffected.
 
   // ---- teacher/admin action: add a printed material ----
   const validateCover = (f) => {
@@ -830,17 +840,41 @@ function OrderMaterial() {
                             )
                           )}
 
-                          <button
-                            className="btn rounded-pill fw-bold w-100"
-                            style={{ ...(isStudent ? ghostBtn : primaryBtn), fontSize: 12.5 }}
-                            onClick={() => {
-                              setDetailMaterial(m);
-                              setAnswerFile(null);
-                              setSubmitError("");
-                            }}
-                          >
-                            View details
-                          </button>
+                          <div className="d-flex gap-2">
+                            <button
+                              className="btn rounded-pill fw-bold flex-grow-1"
+                              style={{ ...(isStudent ? ghostBtn : primaryBtn), fontSize: 12.5 }}
+                              onClick={() => {
+                                setDetailMaterial(m);
+                                setAnswerFile(null);
+                                setSubmitError("");
+                              }}
+                            >
+                              View details
+                            </button>
+
+                            {/* Teacher/admin only — students never manage the
+                                catalogue. A teacher sees this on their own
+                                materials, which is all this page lists them. */}
+                            {canUpload && (
+                              <button
+                                className="btn rounded-pill fw-bold d-flex align-items-center justify-content-center gap-2 flex-shrink-0"
+                                style={{
+                                  fontSize: 12.5,
+                                  padding: "8px 18px",
+                                  background: "#ef44441f",
+                                  color: "#ef4444",
+                                  border: "none",
+                                }}
+                                disabled={acting === m._id}
+                                onClick={() => deleteMaterial(m)}
+                                title="Delete this printed material"
+                              >
+                                <Trash size={13} />
+                                {acting === m._id ? "Deleting…" : "Delete"}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -850,79 +884,12 @@ function OrderMaterial() {
             </div>
           )}
 
-          {/* ================= REQUESTS (teacher: read-only, admin: actions) ================= */}
-          {!isStudent && (
-            <>
-              <h6 className="fw-bold mb-3 mt-4" style={{ fontSize: 14, color: t.text }}>
-                {isTeacher ? "Requests for your materials" : "All material requests"}
-              </h6>
-
-              {orders.length === 0 ? (
-                <div className="text-center py-5 rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
-                  <Truck size={34} color={t.textFaint} className="mb-3" />
-                  <small style={{ color: t.textMuted }}>No requests yet.</small>
-                </div>
-              ) : (
-                <div className="d-flex flex-column gap-3">
-                  {orders.map((o) => (
-                    <div key={o._id} className="rounded-4 p-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
-                      <div className="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
-                        <div>
-                          <div className="fw-bold mb-1" style={{ fontSize: 14, color: t.text }}>{o.lessonTitle}</div>
-                          <div className="d-flex flex-wrap gap-3" style={{ fontSize: 11.5, color: t.textMuted }}>
-                            <span className="d-flex align-items-center gap-1"><PersonFill size={12} /> {o.studentName}</span>
-                            <span className="d-flex align-items-center gap-1"><MortarboardFill size={12} /> {o.subject} · {o.grade}</span>
-                            <span>Requested {new Date(o.createdAt).toLocaleDateString()}</span>
-                          </div>
-                        </div>
-                        {statusBadge(o.status)}
-                      </div>
-
-                      {o.status === "Rejected" ? (
-                        <div className="rounded-3 d-flex align-items-center gap-2" style={{ background: "#ef44441a", padding: "12px 16px" }}>
-                          <XCircleFill size={16} color="#ef4444" />
-                          <span style={{ fontSize: 12.5, color: "#ef4444", fontWeight: 600 }}>
-                            {o.rejectionReason || "This request was rejected."}
-                          </span>
-                        </div>
-                      ) : (
-                        tracker(o.status)
-                      )}
-
-                      {/* Only the admin drives the lifecycle. Each button
-                          offers exactly the one transition the backend will
-                          accept next: Pending -> Approved/Rejected,
-                          Approved -> In Transit, In Transit -> Delivered. */}
-                      {isAdmin && o.status !== "Rejected" && o.status !== "Delivered" && (
-                        <div className="d-flex flex-wrap gap-2 mt-3">
-                          {o.status === "Pending" && (
-                            <>
-                              <button className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2" disabled={acting === o._id} onClick={() => approve(o)} style={{ background: "#10b9811f", color: "#10b981", fontSize: 12.5, padding: "8px 18px" }}>
-                                <CheckLg size={13} /> Approve
-                              </button>
-                              <button className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2" disabled={acting === o._id} onClick={() => reject(o)} style={{ background: "#ef44441f", color: "#ef4444", fontSize: 12.5, padding: "8px 18px" }}>
-                                <XLg size={13} /> Reject
-                              </button>
-                            </>
-                          )}
-                          {o.status === "Approved" && (
-                            <button className="btn rounded-pill fw-bold d-flex align-items-center gap-2" disabled={acting === o._id} onClick={() => advance(o, "In Transit")} style={{ ...primaryBtn, fontSize: 12.5, padding: "8px 18px" }}>
-                              <Truck size={13} /> Mark as In Transit
-                            </button>
-                          )}
-                          {o.status === "In Transit" && (
-                            <button className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2" disabled={acting === o._id} onClick={() => advance(o, "Delivered")} style={{ background: "#10b9811f", color: "#10b981", fontSize: 12.5, padding: "8px 18px" }}>
-                              <CheckCircleFill size={13} /> Mark as Delivered
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+          {/* The "All material requests" section — request cards, the
+              Requested -> Approved -> In transit -> Delivered timeline, the
+              status badges and the delivery actions — now lives solely on
+              Admin -> Delivery Tracking. This page is purely the material
+              catalogue for every role, so the two pages no longer duplicate
+              each other. */}
         </>
       )}
 
@@ -961,7 +928,13 @@ function OrderMaterial() {
     <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+        {/* `col` (flex: 1 0 0%) fills whatever the sidebar leaves, exactly as
+            every other admin page does. The previous `col-lg-9 col-xl-10` was
+            a fixed percentage: 83.33% of 1500px = 1250px, plus the 252px
+            sidebar = 1502px, which overflowed the row and wrapped the entire
+            content column onto a second line — below the viewport, so the page
+            looked blank at common widths. */}
+        <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title={pageTitle} subtitle={pageSubtitle} />
           <div className="container-fluid p-4">{body}</div>
         </div>

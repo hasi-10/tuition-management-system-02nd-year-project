@@ -5,6 +5,7 @@ const Teacher = require("../../models/Teacher/teacher");
 const Enrollment = require("../../models/Enrollment/enrollment");
 const User = require("../../models/User");
 const upload = require("../../middleware/upload");
+const { requireAuth } = require("../../middleware/auth");
 const { isALBatch, batchYearOf } = require("../../utils/classLevels");
 const { syncCoursesForTeacher } = require("../../utils/courseSync");
 const {
@@ -137,6 +138,83 @@ router.post("/upload", upload.single("profileImage"), async (req, res) => {
     res.json({ success: true, image: req.file.filename });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+// =========================
+// NOTIFICATION PREFERENCES
+//
+// Registered ABOVE the "/:id" routes further down — Express matches in
+// declaration order, so "/notifications" would otherwise be captured as an
+// :id and hit the get-one-teacher handler instead.
+//
+// Both routes identify the teacher from the JWT (req.user.id), never from a
+// value in the URL or body, so one teacher can't read or overwrite
+// another's settings. That is also why these survive logout/login
+// unchanged: the preferences live on the Teacher document, and a fresh
+// token for the same user resolves to the same document.
+// =========================
+
+// Kept in step with the model — an unexpected key in the request body can
+// never write a stray field onto the teacher document.
+const { TEACHER_PREFERENCE_KEYS } = require("../../utils/notificationPreferences");
+
+// Missing values read as enabled, matching the enforcement helper, so a
+// legacy teacher sees every switch ON rather than a blank page.
+const withDefaults = (prefs) => {
+  const out = {};
+  TEACHER_PREFERENCE_KEYS.forEach((key) => {
+    out[key] = (prefs || {})[key] !== false;
+  });
+  return out;
+};
+
+router.get("/notifications", requireAuth, async (req, res) => {
+  try {
+    const teacher = await Teacher.findOne({ userId: req.user.id }, { notificationPreferences: 1 }).lean();
+    if (!teacher) {
+      return res.status(404).json({ success: false, message: "Teacher profile not found." });
+    }
+    res.json({ success: true, data: withDefaults(teacher.notificationPreferences) });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ success: false, message: "Could not load your notification settings." });
+  }
+});
+
+router.put("/notifications", requireAuth, async (req, res) => {
+  try {
+    const { preferences } = req.body;
+
+    const $set = {};
+    TEACHER_PREFERENCE_KEYS.forEach((key) => {
+      if (preferences && preferences[key] !== undefined) {
+        $set[`notificationPreferences.${key}`] = Boolean(preferences[key]);
+      }
+    });
+
+    // A targeted $set rather than doc.save(), for the same reason as the
+    // student endpoint: save() revalidates the whole document, and this must
+    // not fail because of an unrelated legacy field. Every other field on the
+    // teacher is left untouched.
+    const teacher = await Teacher.findOneAndUpdate(
+      { userId: req.user.id },
+      { $set },
+      { returnDocument: "after", projection: { notificationPreferences: 1 } }
+    ).lean();
+
+    if (!teacher) {
+      return res.status(404).json({ success: false, message: "Teacher profile not found." });
+    }
+
+    res.json({
+      success: true,
+      message: "Notification settings saved successfully.",
+      data: withDefaults(teacher.notificationPreferences),
+    });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ success: false, message: "Could not save your notification settings. Please try again." });
   }
 });
 

@@ -194,8 +194,18 @@ function TeacherSubmissions() {
                         <div className="fw-bold" style={{ fontSize: "13.5px", color: t.text }}>
                           {submission.studentName}
                         </div>
+                        {submission.studentEmail && (
+                          <div style={{ fontSize: "11.5px", color: t.textMuted }}>
+                            {submission.studentEmail}
+                          </div>
+                        )}
+                        {/* Submission has no `submittedAt` field — its date comes
+                            from the schema's timestamps (`createdAt`). Reading
+                            submittedAt produced "Invalid Date" on every row. */}
                         <div style={{ fontSize: "11.5px", color: t.textMuted }}>
-                          {new Date(submission.submittedAt).toLocaleDateString()}
+                          {submission.createdAt
+                            ? new Date(submission.createdAt).toLocaleString()
+                            : "—"}
                         </div>
                       </div>
                     </div>

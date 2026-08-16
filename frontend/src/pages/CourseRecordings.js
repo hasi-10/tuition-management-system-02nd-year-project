@@ -108,7 +108,10 @@ function CourseRecordings() {
   const loadRecordings = async () => {
     setLoading(true);
     try {
-      const res = await axios.get("http://localhost:5000/api/recordings/course", {
+      // Through the shared API instance so the JWT is attached — the
+      // recordings routes now identify the student from the token rather
+      // than a studentId query param.
+      const res = await API.get("/recordings/course", {
         params: {
           subject: course.subject,
           grade: course.grade,
@@ -128,7 +131,7 @@ function CourseRecordings() {
   const handleWatch = async (recording) => {
     if (recording.viewsRemaining <= 0) return;
     try {
-      const res = await axios.post(`http://localhost:5000/api/recordings/${recording._id}/watch`, {
+      const res = await API.post(`/recordings/${recording._id}/watch`, {
         studentId,
       });
 

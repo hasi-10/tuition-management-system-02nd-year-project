@@ -245,7 +245,7 @@ function AdminDashboard() {
         <AdminSidebar />
 
         <div
-          className="col-lg-9 col-xl-10"
+          className="col"
           style={{ background: t.page, height: "100vh", overflowY: "auto" }}
         >
           <AdminTopNavbar title="Dashboard" subtitle="Manage your tuition institute" />
@@ -411,6 +411,10 @@ function AdminDashboard() {
                     </button>
                   </div>
 
+                  {/* Only this list scrolls — the dashboard itself is unchanged.
+                      maxHeight keeps the card the same size no matter how many
+                      activities come back; overflowY reveals the rest. */}
+                  <div style={{ maxHeight: 360, overflowY: "auto", overflowX: "hidden" }}>
                   {loading ? (
                     <div style={{ fontSize: "13px", color: t.textMuted }}>Loading...</div>
                   ) : activities.length === 0 ? (
@@ -459,6 +463,7 @@ function AdminDashboard() {
                       );
                     })
                   )}
+                  </div>
                 </div>
               </div>
 

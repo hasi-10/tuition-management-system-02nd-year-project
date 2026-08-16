@@ -3,23 +3,49 @@ const router = express.Router();
 
 const Submission = require("../models/Submission");
 const Teacher = require("../models/Teacher/teacher");
+const Quiz = require("../models/Quiz");
 const requireActivePayment = require("../middleware/requireActivePayment");
+const requireActiveCourseAccess = require("../middleware/requireActiveCourseAccess");
 const { requireAuth } = require("../middleware/auth");
+const { courseIdForSubjectGrade } = require("../utils/courseLookup");
+
+const QUIZ_EXPIRED =
+  "Your monthly payment for this course has expired. Please renew your payment to attempt quizzes.";
+
+// The course a quiz belongs to, matched on teacher + subject + grade +
+// classType (a Quiz carries no courseId of its own).
+const quizCourseIdFromBody = async (req) => {
+  const quiz = await Quiz.findById(req.body?.quizId);
+  if (!quiz) return null;
+  return courseIdForSubjectGrade({
+    subject: quiz.subject,
+    grade: quiz.grade,
+    classType: quiz.classType,
+    teacherId: quiz.teacherId,
+  });
+};
 
 // =====================================================
 // SUBMIT QUIZ (ONLY ONE ATTEMPT)
 // =====================================================
+// requireAuth so the attempt is attributed to the JWT's student, and the
+// payment gate is scoped to the quiz's own course.
 router.post(
   "/",
-  requireActivePayment((req) => (req.body?.studentId ? { studentId: req.body.studentId } : null)),
+  requireAuth,
+  requireActiveCourseAccess(quizCourseIdFromBody, { message: QUIZ_EXPIRED }),
   async (req, res) => {
   try {
 
     const {
       quizId,
-      studentId,
       studentEmail,
     } = req.body;
+
+    // A student always submits as themselves: the id comes from the verified
+    // JWT, not the request body, so an attempt cannot be filed under (or
+    // consume the single allowed attempt of) another student.
+    const studentId = req.user?.role === "student" ? req.user.id : req.body.studentId;
 
     if (!quizId || !studentId || !studentEmail) {
       return res.status(400).json({

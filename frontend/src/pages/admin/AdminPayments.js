@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
   Search,
@@ -15,11 +16,14 @@ import {
   ArrowUpRight,
   XLg,
   ReceiptCutoff,
+  FileEarmarkText,
 } from "react-bootstrap-icons";
 
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 import slip from "../../assets/payment-slip.jpg";
+import { BankSlipThumbnail, BankSlipModal } from "../../components/BankSlipViewer";
+import API from "../../services/api";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Orange is reserved for the single headline stat (Total income). Navy is
@@ -35,6 +39,7 @@ const COLORS = {
 };
 
 function AdminPayments() {
+  const navigate = useNavigate();
   const [darkMode, setDarkMode] = useState(false);
   const [search, setSearch] = useState("");
   const [payments, setPayments] = useState([]);
@@ -49,11 +54,19 @@ function AdminPayments() {
   const [showFilters, setShowFilters] = useState(false);
   const [viewingPayment, setViewingPayment] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  // Full-size bank-slip lightbox. Holds the image URL, or null when closed.
+  const [zoomedSlip, setZoomedSlip] = useState(null);
+  // True once the slip image 404s, so the panel can say the file is gone
+  // instead of rendering a broken image. Reset whenever a different payment is
+  // opened, otherwise one missing slip would hide every later one.
+  const [slipMissing, setSlipMissing] = useState(false);
 
   const loadPayments = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await axios.get("http://localhost:5000/api/payment");
+      // Uses the shared API instance so the admin's JWT is attached — this
+      // route is now admin-only. Raw axios sent no Authorization header.
+      const res = await API.get("/payment");
       setPayments(res.data);
     } catch (err) {
       console.log(err);
@@ -67,6 +80,9 @@ function AdminPayments() {
     setDarkMode(savedTheme === "dark");
     loadPayments();
   }, [loadPayments]);
+
+  // Escape handling lives inside BankSlipModal, so it stays consistent
+  // wherever that component is used.
 
   const approvePayment = async (id) => {
     if (!window.confirm("Are you sure you want to approve this payment?")) return false;
@@ -98,6 +114,8 @@ function AdminPayments() {
 
   const viewPayment = async (id) => {
     setLoadingDetails(true);
+    // Clear any previous "file missing" state so it is judged per payment.
+    setSlipMissing(false);
     try {
       const res = await axios.get(`http://localhost:5000/api/payment/details/${id}`);
       setViewingPayment(res.data);
@@ -276,7 +294,7 @@ function AdminPayments() {
     <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+        <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title="Payments" subtitle="Manage student payments" />
 
           <div className="container-fluid p-4">
@@ -358,13 +376,9 @@ function AdminPayments() {
                   <ArrowClockwise size={15} className={loading ? "spin" : ""} />
                   Refresh
                 </button>
-                <button
-                  className="btn rounded-pill px-3 py-2 d-flex align-items-center gap-2 fw-bold border-0"
-                  style={{ ...navyBtn, fontSize: "13.5px" }}
-                >
-                  <Download size={15} />
-                  Export
-                </button>
+                {/* Export lived here only to produce payment documents. That
+                    now belongs to the Payment Reports page, reached from the
+                    "Get Monthly/Yearly Report" button below. */}
               </div>
             </div>
 
@@ -440,6 +454,19 @@ function AdminPayments() {
                 </div>
               </div>
             )}
+
+            {/* The Payments page is the starting point only — monthly and
+                yearly report generation lives on its own page. */}
+            <div className="d-flex justify-content-end mb-3">
+              <button
+                className="btn rounded-pill fw-bold px-4 d-flex align-items-center gap-2 border-0"
+                style={{ ...navyBtn, fontSize: 13 }}
+                onClick={() => navigate("/admin-payment-reports")}
+              >
+                <FileEarmarkText size={14} />
+                Get Monthly/Yearly Report
+              </button>
+            </div>
 
             {/* ================= PAYMENT TABLE ================= */}
             <div className="rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}`, overflow: "hidden" }}>
@@ -700,6 +727,7 @@ function AdminPayments() {
                 </>
               )}
             </div>
+
           </div>
         </div>
       </div>
@@ -815,15 +843,17 @@ function AdminPayments() {
                       <div className="fw-bold mb-2" style={{ fontSize: "12.5px", color: t.textMuted }}>
                         Uploaded bank slip
                       </div>
-                      <img
-                        src={
-                          viewingPayment.slipImage
-                            ? `http://localhost:5000/uploads/${viewingPayment.slipImage}`
-                            : slip
-                        }
-                        alt="Bank slip"
-                        className="img-fluid rounded-3"
-                        style={{ maxHeight: "260px", objectFit: "contain", border: `1px solid ${t.border}`, width: "100%" }}
+                      {/* Shared viewer — image, PDF and missing-file cases all
+                          behave the same here as on the Payment Details page
+                          and the Teacher payment modal. */}
+                      <BankSlipThumbnail
+                        slipImage={viewingPayment.slipImage}
+                        fallbackSrc={slip}
+                        missing={slipMissing}
+                        onMissing={() => setSlipMissing(true)}
+                        onOpen={() => setZoomedSlip(true)}
+                        border={`1px solid ${t.border}`}
+                        muted={t.textMuted}
                       />
                     </div>
                   )}
@@ -871,6 +901,19 @@ function AdminPayments() {
           </div>
         </div>
       )}
+
+      {/* ================= BANK DEPOSIT SLIP POPUP =================
+          Shared component, so this popup is identical on the Payment
+          Details page and the Teacher payment modal. Rendered above the
+          details panel (z-index 2000 vs its 1050), so Approve/Reject
+          underneath are untouched and closing returns to the same panel. */}
+      <BankSlipModal
+        slipImage={viewingPayment?.slipImage}
+        fallbackSrc={slip}
+        open={!!zoomedSlip && !!viewingPayment}
+        onClose={() => setZoomedSlip(null)}
+        darkMode={darkMode}
+      />
 
       {/* ================= GLOBAL STYLES ================= */}
       <style>{`

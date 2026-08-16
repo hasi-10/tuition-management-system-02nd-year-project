@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import API from "../../services/api";
 import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
 import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
 import { formatGradeLabel as gradeLabel } from "../../utils/classLevels";
 import profile from "../../assets/profile.png";
+import { BankSlipThumbnail, BankSlipModal } from "../../components/BankSlipViewer";
 import jsPDF from "jspdf";
 import {
   Search,
@@ -16,6 +18,7 @@ import {
   GraphUp,
   XLg,
   Receipt,
+  FileEarmarkText,
 } from "react-bootstrap-icons";
 
 // Brand palette — only these four colors are used anywhere in this file.
@@ -31,7 +34,9 @@ const COLORS = {
 };
 
 function TeacherPayment() {
+  const navigate = useNavigate();
   const [payments, setPayments] = useState([]);
+  const [teacherName, setTeacherName] = useState("Teacher");
   const [filteredPayments, setFilteredPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -40,6 +45,9 @@ function TeacherPayment() {
     localStorage.getItem("theme") === "dark"
   );
   const [selectedPayment, setSelectedPayment] = useState(null);
+  // Full-screen bank slip popup (bank-deposit payments only).
+  const [slipOpen, setSlipOpen] = useState(false);
+  const [slipMissing, setSlipMissing] = useState(false);
 
   // Stats
   const [stats, setStats] = useState({
@@ -74,20 +82,33 @@ function TeacherPayment() {
       const email = localStorage.getItem("email");
       const teacherRes = await API.get(`/teachers/email/${email}`);
       const teacherId = teacherRes.data._id;
+      setTeacherName(teacherRes.data.name || "Teacher");
 
       const response = await API.get(`/payment/teacher/${teacherId}`);
       const rawPayments = response.data.data || [];
 
+      // Keeps every field the Payment Reports page reads — courseId, subject,
+      // email, names and receiptNumber. These were once dropped here, which
+      // left that page's class list empty and its document columns blank.
       const paymentsData = rawPayments.map((p) => ({
         id: p._id,
         studentId: p.studentId,
         studentName: `${p.firstName || ""} ${p.lastName || ""}`.trim(),
+        firstName: p.firstName,
+        lastName: p.lastName,
+        email: p.email,
+        courseId: p.courseId,
+        subject: p.subject,
         grade: p.grade,
         classType: p.classType,
         amount: p.amount,
         paymentMethod: p.paymentMethod,
+        // The API already returned this; it simply was not mapped, which is
+        // why the teacher's payment details had no bank slip to look at.
+        slipImage: p.slipImage,
         status: displayStatus(p.status),
         transactionId: p.receiptNumber,
+        receiptNumber: p.receiptNumber,
         paymentMonth: p.paymentMonth,
         paymentYear: p.paymentYear,
         createdAt: p.createdAt,
@@ -141,6 +162,9 @@ function TeacherPayment() {
 
   const handleViewPayment = (payment) => {
     setSelectedPayment(payment);
+    // Judge the slip per payment, so one missing file doesn't hide the next.
+    setSlipMissing(false);
+    setSlipOpen(false);
   };
 
   const handleDownloadReceipt = (payment) => {
@@ -289,6 +313,19 @@ function TeacherPayment() {
 
         {/* Main Content */}
         <div className="container-fluid px-4 py-4">
+          {/* The Payments page is the starting point only — monthly and
+              yearly report generation lives on its own page. */}
+          <div className="d-flex justify-content-end mb-3">
+            <button
+              className="btn rounded-pill fw-bold px-4 d-flex align-items-center gap-2"
+              style={{ background: COLORS.primary, color: "#fff", border: "none", fontSize: 13 }}
+              onClick={() => navigate("/teacher-payment-reports")}
+            >
+              <FileEarmarkText size={14} />
+              Get Monthly/Yearly Report
+            </button>
+          </div>
+
           {/* Stats Cards */}
           <div className="row g-3 mb-4">
             {statCards.map((card, i) => (
@@ -670,6 +707,26 @@ function TeacherPayment() {
                 ))}
               </div>
 
+              {/* Bank deposit slip — the same viewer the Admin side uses, so
+                  a teacher can inspect the slip for their own students'
+                  payments full screen. Shown only for bank deposits; card
+                  payments have no uploaded slip. */}
+              {selectedPayment.paymentMethod === "Bank Deposit" && (
+                <div className="mt-4">
+                  <div className="fw-bold mb-2" style={{ fontSize: "12.5px", color: t.textMuted }}>
+                    Uploaded bank slip
+                  </div>
+                  <BankSlipThumbnail
+                    slipImage={selectedPayment.slipImage}
+                    missing={slipMissing}
+                    onMissing={() => setSlipMissing(true)}
+                    onOpen={() => setSlipOpen(true)}
+                    border={`1px solid ${t.border}`}
+                    muted={t.textMuted}
+                  />
+                </div>
+              )}
+
               <div className="d-flex gap-2 mt-4">
                 {selectedPayment.status === "Paid" && (
                   <button
@@ -705,6 +762,15 @@ function TeacherPayment() {
           </div>
         </div>
       )}
+
+      {/* Full-screen bank slip popup — the shared component, so this behaves
+          exactly as it does on the Admin side. */}
+      <BankSlipModal
+        slipImage={selectedPayment?.slipImage}
+        open={slipOpen && !!selectedPayment}
+        onClose={() => setSlipOpen(false)}
+        darkMode={darkMode}
+      />
     </div>
   );
 }

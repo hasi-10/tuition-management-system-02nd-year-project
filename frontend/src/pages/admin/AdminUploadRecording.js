@@ -247,7 +247,7 @@ function AdminUploadRecording() {
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+        <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title="Upload Recording" subtitle="Add a class recording for students, on behalf of any teacher" />
 
           <div className="container-fluid p-4">

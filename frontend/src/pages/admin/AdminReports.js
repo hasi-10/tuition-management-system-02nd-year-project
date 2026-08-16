@@ -137,7 +137,7 @@ function AdminReports() {
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+        <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title="Reports" subtitle="System reports & analytics" />
 
           <div className="container-fluid p-4">

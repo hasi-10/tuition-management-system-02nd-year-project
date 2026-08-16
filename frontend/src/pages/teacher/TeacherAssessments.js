@@ -231,12 +231,12 @@ function TeacherAssessments() {
   return (
     <div className="container-fluid p-0" style={{ background: t.page, minHeight: "100vh" }}>
       <div className="row g-0">
-        <div className="col-lg-2">
+        <div className="col-auto">
           <TeacherSidebar />
         </div>
 
         <div className="col">
-          <TeacherTopNavbar title="Assessments" subtitle="Create manual assessments and enter student marks" />
+          <TeacherTopNavbar title="Assessments" />
 
           <div className="container-fluid p-4">
             {/* ================= GIVE MARKS  /  RESULTS & PERFORMANCE ================= */}

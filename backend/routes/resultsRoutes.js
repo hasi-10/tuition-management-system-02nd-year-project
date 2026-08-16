@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const requireActivePayment = require("../middleware/requireActivePayment");
+const { attachUserIfPresent, pinStudentParam } = require("../middleware/auth");
 const { getUnifiedResults, getYearlyPerformance } = require("../controllers/ResultsController");
 
 // Registered before "/student/:studentId" — otherwise Express would treat
@@ -11,12 +12,16 @@ const { getUnifiedResults, getYearlyPerformance } = require("../controllers/Resu
 // in this order for readability (more specific route first).
 router.get(
   "/student/:studentId/yearly",
+  attachUserIfPresent,
+  pinStudentParam("studentId"),
   requireActivePayment((req) => ({ studentId: req.params.studentId })),
   getYearlyPerformance
 );
 
 router.get(
   "/student/:studentId",
+  attachUserIfPresent,
+  pinStudentParam("studentId"),
   requireActivePayment((req) => ({ studentId: req.params.studentId })),
   getUnifiedResults
 );

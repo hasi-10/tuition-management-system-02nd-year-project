@@ -5,6 +5,7 @@ const Enrollment = require("../../models/Enrollment/enrollment");
 const User = require("../../models/User");
 const Course = require("../../models/Course/course");
 const StudentProfile = require("../../models/StudentProfile");
+const { getActiveCourseIdSet } = require("../../utils/paymentAccessService");
 
 
 
@@ -51,11 +52,22 @@ router.get("/:email", async (req, res) => {
 
     // Find active enrollments and populate course
 
-const enrollments = await Enrollment.find({
+// Only the courses the student currently has a valid payment for.
+//
+// The stored status alone is not sufficient: it only changes when something
+// sweeps it, so on the 1st of a month a course whose payment month just
+// ended can still read "Active" here. The payment status is computed from
+// the clock, so it is right immediately — the sweep above is housekeeping,
+// never the thing access depends on.
+const allEnrollments = await Enrollment.find({
   studentId: student._id,
-  status: "Active",
-})
-.populate("courseId");
+}).populate("courseId");
+
+const activeCourseIds = await getActiveCourseIdSet(student._id);
+
+const enrollments = allEnrollments.filter(
+  (e) => e.courseId && activeCourseIds.has(String(e.courseId._id))
+);
 
 
 

@@ -1,15 +1,7 @@
 import React, { useState, useEffect } from "react";
-import {
-  Bell,
-  Save,
-  Envelope,
-  Clock,
-  People,
-  FileCheck,
-  Cash,
-  CloudUpload,
-} from "react-bootstrap-icons";
+import { Bell, Save, Envelope, Clock, CalendarX, Printer } from "react-bootstrap-icons";
 
+import API from "../../services/api";
 import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
 import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
 
@@ -29,38 +21,59 @@ function TeacherSettings() {
   const [darkMode, setDarkMode] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Notification preferences
+  // Notification preferences. Everything on by default — matches the schema
+  // defaults, so the UI and the database agree for a teacher who has never
+  // opened this page. Replaced by the saved values as soon as they load.
   const [notifications, setNotifications] = useState({
     emailNotifications: true,
     classReminders: true,
-    newStudentEnrollments: true,
-    quizSubmissions: false,
-    paymentNotifications: true,
-    systemUpdates: false,
+    classChanges: true,
+    materialRequests: true,
   });
+  const [prefsMessage, setPrefsMessage] = useState(null);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
     setDarkMode(savedTheme === "dark");
+    loadPreferences();
   }, []);
+
+  // The teacher is identified from the JWT on the server, so there is
+  // nothing to pass here — and a fresh token after logging back in resolves
+  // to the same teacher document, which is why saved values survive a new
+  // session.
+  const loadPreferences = async () => {
+    try {
+      const res = await API.get("/teachers/notifications");
+      if (res.data?.data) setNotifications(res.data.data);
+    } catch (error) {
+      // Leave the defaults showing rather than blanking the page.
+      console.error("Error loading preferences:", error);
+    }
+  };
 
   const handleNotificationChange = (e) => {
     setNotifications({
       ...notifications,
       [e.target.name]: e.target.checked,
     });
+    setPrefsMessage(null);
   };
 
   const handleSavePreferences = async () => {
     setLoading(true);
+    setPrefsMessage(null);
     try {
-      // Replace with your actual API endpoint
-      // const res = await API.put("/teacher/notifications", notifications);
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      alert("Notification preferences saved successfully!");
+      const res = await API.put("/teachers/notifications", { preferences: notifications });
+      // Show what the server actually stored, not what was sent.
+      if (res.data?.data) setNotifications(res.data.data);
+      setPrefsMessage({ type: "success", text: "Notification preferences saved successfully." });
     } catch (error) {
       console.error("Error saving preferences:", error);
-      alert("Failed to save preferences. Please try again.");
+      setPrefsMessage({
+        type: "error",
+        text: error.response?.data?.message || "Failed to save preferences. Please try again.",
+      });
     } finally {
       setLoading(false);
     }
@@ -84,42 +97,40 @@ function TeacherSettings() {
     boxShadow: "0 6px 16px rgba(255,146,4,0.30)",
   };
 
+  // Every switch here controls a real teacher notification event — see
+  // backend/utils/notificationPreferences.js, where each key is enforced at
+  // the point the notification is created.
+  //
+  // The new enrollment / quiz submission / payment / attendance / result /
+  // system update switches that used to be listed here were removed: none of
+  // them has a notification event anywhere in the backend, and the whole card
+  // saved to nothing at all (a setTimeout and an alert). Rather than fabricate
+  // events to make them look functional, they stay out until the matching
+  // notifications actually exist.
   const notificationRows = [
     {
       key: "emailNotifications",
       icon: Envelope,
       title: "Email notifications",
-      desc: "Receive email notifications for important updates and alerts.",
+      desc: "Receive class updates by email as well. Turning this off keeps them in your notification bell.",
     },
     {
       key: "classReminders",
       icon: Clock,
       title: "Class reminders",
-      desc: "Get reminded before your scheduled classes.",
+      desc: "Get reminded shortly before each of your scheduled classes starts.",
     },
     {
-      key: "newStudentEnrollments",
-      icon: People,
-      title: "New student enrollments",
-      desc: "Get notified when new students enroll in your classes.",
+      key: "classChanges",
+      icon: CalendarX,
+      title: "Class changes",
+      desc: "Get notified when one of your classes is cancelled or rescheduled, or an extra class is added.",
     },
     {
-      key: "quizSubmissions",
-      icon: FileCheck,
-      title: "Quiz submissions",
-      desc: "Get notified when students submit quizzes.",
-    },
-    {
-      key: "paymentNotifications",
-      icon: Cash,
-      title: "Payment notifications",
-      desc: "Receive notifications about payments and transactions.",
-    },
-    {
-      key: "systemUpdates",
-      icon: CloudUpload,
-      title: "System updates",
-      desc: "Receive updates about new features and improvements.",
+      key: "materialRequests",
+      icon: Printer,
+      title: "Material requests",
+      desc: "Get notified when a student requests a printed copy of your study material.",
     },
   ];
 
@@ -133,7 +144,6 @@ function TeacherSettings() {
       >
         <TeacherTopNavbar
           title="Teacher settings"
-          subtitle="Manage your account information and notification preferences"
         />
 
         {/* Main Content */}
@@ -197,7 +207,7 @@ function TeacherSettings() {
               ))}
             </div>
 
-            <div className="mt-4">
+            <div className="mt-4 d-flex align-items-center gap-3 flex-wrap">
               <button
                 className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
                 style={{ ...primaryBtn, fontSize: "14px", padding: "10px 28px" }}
@@ -216,6 +226,18 @@ function TeacherSettings() {
                   </>
                 )}
               </button>
+
+              {prefsMessage && (
+                <span
+                  className="fw-semibold"
+                  style={{
+                    fontSize: "13px",
+                    color: prefsMessage.type === "success" ? "#198754" : "#DC3545",
+                  }}
+                >
+                  {prefsMessage.text}
+                </span>
+              )}
             </div>
           </div>
 

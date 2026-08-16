@@ -12,6 +12,7 @@ import {
   Calendar3,
   UpcScan,
   MortarboardFill,
+  Search,
 } from "react-bootstrap-icons";
 
 // Brand palette — only these four colors are used anywhere in this file.
@@ -56,6 +57,7 @@ function TeacherMaterialTracking() {
   const [darkMode, setDarkMode] = useState(false);
   const [orders, setOrders] = useState([]);
   const [statusTab, setStatusTab] = useState("All");
+  const [trackingSearch, setTrackingSearch] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -105,7 +107,15 @@ function TeacherMaterialTracking() {
   const statusTone = (status) => STEPS.find((s) => s.key === displayStatus(status)) || STEPS[0];
 
   const STATUS_TABS = ["All", ...STEPS.map((s) => s.key), "Rejected"];
-  const filteredOrders = orders.filter((o) => statusTab === "All" || displayStatus(o.status) === statusTab);
+  // Status tab AND tracking-id search are applied together, so a teacher can
+  // narrow to "In Transit" and then find one specific parcel within it.
+  const trackingQuery = trackingSearch.trim().toLowerCase();
+  const filteredOrders = orders.filter((o) => {
+    const matchesStatus = statusTab === "All" || displayStatus(o.status) === statusTab;
+    const matchesTracking =
+      trackingQuery === "" || (o.trackingNumber || "").toLowerCase().includes(trackingQuery);
+    return matchesStatus && matchesTracking;
+  });
 
   const statCards = [
     { label: "Pending review", value: orders.filter((o) => o.status === "Pending").length, icon: HourglassSplit, color: "#f59e0b" },
@@ -119,7 +129,7 @@ function TeacherMaterialTracking() {
       <TeacherSidebar />
 
       <div className="flex-grow-1" style={{ background: t.page, minHeight: "100vh", overflowY: "auto", height: "100vh" }}>
-        <TeacherTopNavbar title="Delivery Tracking" subtitle="Review and track printed material requests from your students" />
+        <TeacherTopNavbar title="Delivery Tracking" />
 
         <div className="container-fluid p-4">
           {/* ================= STAT CARDS ================= */}
@@ -173,6 +183,50 @@ function TeacherMaterialTracking() {
                 </button>
               );
             })}
+          </div>
+
+          {/* ================= TRACKING ID SEARCH =================
+              Sits below the status tabs and narrows on the real
+              trackingNumber stored on each MaterialRequest — the same value
+              shown on the cards below. Matching is case-insensitive and
+              partial, so a teacher can type "3F0B130" and still find
+              "3F0B1302" without needing the full id. */}
+          <div className="d-flex flex-wrap align-items-center gap-2 mb-4">
+            <div className="position-relative" style={{ minWidth: 280 }}>
+              <Search
+                size={13}
+                style={{ position: "absolute", left: 13, top: "50%", transform: "translateY(-50%)", color: t.textFaint }}
+              />
+              <input
+                value={trackingSearch}
+                onChange={(e) => setTrackingSearch(e.target.value)}
+                placeholder="Search by Tracking ID (e.g. 3F0B1302)"
+                style={{
+                  width: "100%",
+                  fontSize: 13,
+                  color: t.text,
+                  background: t.surfaceSoft,
+                  border: `1px solid ${t.border}`,
+                  borderRadius: 999,
+                  padding: "9px 14px 9px 34px",
+                  outline: "none",
+                }}
+              />
+            </div>
+
+            {trackingSearch.trim() !== "" && (
+              <button
+                className="btn rounded-pill fw-bold border-0"
+                style={{ fontSize: 12, padding: "8px 16px", ...ghostBtn }}
+                onClick={() => setTrackingSearch("")}
+              >
+                Clear
+              </button>
+            )}
+
+            <span className="ms-auto" style={{ fontSize: 11.5, color: t.textMuted }}>
+              Showing {filteredOrders.length} of {orders.length}
+            </span>
           </div>
 
           {/* ================= ORDERS ================= */}

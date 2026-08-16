@@ -1,8 +1,10 @@
 const fs = require("fs");
 const path = require("path");
+const { resolveLocalFile, streamFileToResponse } = require("../utils/localFileStream");
 const ClassSession = require("../models/ClassSession");
 const Enrollment = require("../models/Enrollment/enrollment");
 const RecordingView = require("../models/RecordingView");
+const { getActiveCourseIdSet } = require("../utils/paymentAccessService");
 
 const MAX_VIEWS = 3;
 
@@ -70,12 +72,15 @@ const uploadRecording = async (req, res) => {
 // =================================
 const streamRecording = async (req, res) => {
   try {
-    const { studentId } = req.query;
+    // Identity comes from the verified JWT, never the query string — the
+    // ?studentId= param it used to read is caller-controlled, so it could
+    // name any student and stream their course's recording.
+    const studentId = req.user?.id;
 
     if (!studentId) {
-      return res.status(400).json({
+      return res.status(401).json({
         success: false,
-        message: "studentId is required",
+        message: "Sign in to watch this recording.",
       });
     }
 
@@ -88,10 +93,15 @@ const streamRecording = async (req, res) => {
       });
     }
 
+    // Membership check only — whether the access is still *current* is
+    // decided by the payment gate on the route (requireActiveCourseAccess),
+    // which computes it from the clock. Deliberately not filtered on
+    // status: "Active" any more: that stored flag can lag behind reality in
+    // both directions, and using it here could block a student whose
+    // payment is genuinely valid.
     const enrollment = await Enrollment.findOne({
       studentId,
       courseId: session.courseId,
-      status: "Active",
     });
 
     if (!enrollment) {
@@ -110,9 +120,12 @@ const streamRecording = async (req, res) => {
       });
     }
 
-    const filePath = path.join(__dirname, "..", "uploads", session.recordingUrl);
+    // Same guard as the study-material/submission downloads: a blank
+    // recordingUrl would resolve to the uploads directory itself, pass an
+    // existsSync check, and then crash the server with EISDIR when streamed.
+    const filePath = resolveLocalFile(path.join(__dirname, "..", "uploads"), session.recordingUrl);
 
-    if (!fs.existsSync(filePath)) {
+    if (!filePath) {
       return res.status(404).json({
         success: false,
         message: "Recording file missing on server",
@@ -186,14 +199,21 @@ const streamRecording = async (req, res) => {
 // =================================
 const getRecordingsForStudent = async (req, res) => {
   try {
-    const { studentId } = req.params;
+    // The :studentId in the URL is ignored for authorization — a student may
+    // only ever list their own recordings. Teachers/admins keep the old
+    // behaviour of being able to look up a specific student.
+    const studentId = req.user?.role === "student" ? req.user.id : req.params.studentId;
 
-    const enrollments = await Enrollment.find({
-      studentId,
-      status: "Active",
-    }).populate("courseId");
+    const enrollments = await Enrollment.find({ studentId }).populate("courseId");
 
-    const courseIds = enrollments.filter((e) => e.courseId).map((e) => e.courseId._id);
+    // Restricted to courses with a currently-active payment, computed from
+    // the clock rather than read from Enrollment.status, so a course whose
+    // month has ended drops out immediately even if nothing has swept it.
+    const activeCourseIds = await getActiveCourseIdSet(studentId);
+
+    const courseIds = enrollments
+      .filter((e) => e.courseId && activeCourseIds.has(String(e.courseId._id)))
+      .map((e) => e.courseId._id);
 
     const sessions = await ClassSession.find({
       courseId: { $in: courseIds },

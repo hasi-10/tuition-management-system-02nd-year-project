@@ -5,6 +5,7 @@
 // calculation (AttendanceReportController.computeAttendanceForStudent)
 // already used elsewhere, rather than re-deriving either differently.
 
+const mongoose = require("mongoose");
 const User = require("../models/User");
 const StudentProfile = require("../models/StudentProfile");
 const Teacher = require("../models/Teacher/teacher");
@@ -18,6 +19,16 @@ const Submission = require("../models/Submission");
 const Notification = require("../models/Notification");
 const { computeAttendanceForStudent } = require("./AttendanceReportController");
 const { isSessionLive, getSessionDisplayStatus } = require("../utils/sessionStatus");
+
+// Recent Activities only ever covers the last 7 days.
+const ACTIVITY_WINDOW_DAYS = 7;
+const ACTIVITY_CUTOFF = () => new Date(Date.now() - ACTIVITY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+
+// A Mongo ObjectId's first 4 bytes are the creation time, so an id built from
+// a date is a valid lower bound for "created on or after that date". Lets the
+// cutoff apply to collections that have no createdAt field.
+const objectIdFromDate = (date) =>
+  mongoose.Types.ObjectId.createFromTime(Math.floor(date.getTime() / 1000));
 const { getPaymentStatusMap } = require("../utils/paymentAccessService");
 
 function startOfToday() {
@@ -494,7 +505,15 @@ const getAdminDashboard = async (req, res) => {
     // records a timestamped, meaningful event. "Class Started" is
     // deliberately not included: Start Class never writes to the
     // database anywhere in this app (confirmed — it's a client-side
-    // window.open only), so there is no real event to report. ----
+    // window.open only), so there is no real event to report.
+    //
+    // IMPORTANT: there is no "activity" collection. Each entry is DERIVED on
+    // the fly from a real Student / Teacher / Payment / Quiz / ClassSession
+    // document. So "delete activities older than 7 days" cannot mean deleting
+    // records — that would destroy live business data. Instead the 7-day
+    // window is applied HERE, in the database queries, so anything older is
+    // never fetched or sent. That is a server-side cutoff, not frontend
+    // filtering: the API response itself only ever contains the last 7 days. ----
     const [
       recentStudents,
       recentTeachers,
@@ -503,12 +522,15 @@ const getAdminDashboard = async (req, res) => {
       recentScheduledSessions,
       recentEndedSessions,
     ] = await Promise.all([
-      User.find({ role: "student" }).sort({ _id: -1 }).limit(5),
-      Teacher.find().sort({ _id: -1 }).limit(5),
-      Payment.find({ status: "Approved" }).sort({ updatedAt: -1 }).limit(5),
-      Quiz.find().sort({ createdAt: -1 }).limit(5).select("title subject grade createdAt"),
-      ClassSession.find().sort({ createdAt: -1 }).limit(5).populate("courseId", "subject grade teacherName"),
-      ClassSession.find({ status: "Completed" }).sort({ updatedAt: -1 }).limit(5).populate("courseId", "subject grade teacherName"),
+      // Students/teachers have no createdAt, so their age comes from the
+      // ObjectId, whose leading 4 bytes ARE the creation timestamp. Comparing
+      // _id against an ObjectId built from the cutoff is an indexed query.
+      User.find({ role: "student", _id: { $gte: objectIdFromDate(ACTIVITY_CUTOFF()) } }).sort({ _id: -1 }).limit(5),
+      Teacher.find({ _id: { $gte: objectIdFromDate(ACTIVITY_CUTOFF()) } }).sort({ _id: -1 }).limit(5),
+      Payment.find({ status: "Approved", updatedAt: { $gte: ACTIVITY_CUTOFF() } }).sort({ updatedAt: -1 }).limit(5),
+      Quiz.find({ createdAt: { $gte: ACTIVITY_CUTOFF() } }).sort({ createdAt: -1 }).limit(5).select("title subject grade createdAt"),
+      ClassSession.find({ createdAt: { $gte: ACTIVITY_CUTOFF() } }).sort({ createdAt: -1 }).limit(5).populate("courseId", "subject grade teacherName"),
+      ClassSession.find({ status: "Completed", updatedAt: { $gte: ACTIVITY_CUTOFF() } }).sort({ updatedAt: -1 }).limit(5).populate("courseId", "subject grade teacherName"),
     ]);
 
     const activities = [

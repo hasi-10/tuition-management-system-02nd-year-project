@@ -356,12 +356,12 @@ function TeacherStudyMaterials() {
     <div className="container-fluid p-0" style={{ background: t.page, minHeight: "100vh" }}>
       <style>{CSS}</style>
       <div className="row g-0">
-        <div className="col-lg-2">
+        <div className="col-auto">
           <TeacherSidebar />
         </div>
 
         <div className="col">
-          <TeacherTopNavbar title="Study Materials" subtitle="Upload lesson PDFs for your students" />
+          <TeacherTopNavbar title="Study Materials" />
 
           <div className="container-fluid p-4" style={{ background: t.page, minHeight: "calc(100vh - 80px)" }}>
             <div style={{ width: "100%" }}>

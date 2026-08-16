@@ -6,7 +6,12 @@ const router = express.Router();
 const {
   saveProfile,
   getProfile,
+  updateNotificationPreferences,
 } = require("../controllers/StudentProfileController");
+
+// Notification preferences. Declared BEFORE "/:email" so it isn't captured
+// by that param route.
+router.put("/notifications", updateNotificationPreferences);
 
 // Get profile by email
 router.get("/:email", getProfile);

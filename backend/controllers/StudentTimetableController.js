@@ -2,6 +2,7 @@ const Enrollment = require("../models/Enrollment/enrollment");
 const User = require("../models/User");
 const ClassSession = require("../models/ClassSession");
 const { toDateStr } = require("../utils/timeHelpers");
+const { getActiveCourseIdSet } = require("../utils/paymentAccessService");
 
 // GET STUDENT TIMETABLE
 // Returns one row per upcoming/relevant ClassSession, not one row per
@@ -24,8 +25,14 @@ const getStudentTimetable = async (req, res) => {
     // has no teacher/subject/grade/day/time fields of its own
     const enrollments = await Enrollment.find({
       studentId: student._id,
-      status: "Active",
     }).populate("courseId");
+
+    // Enrollment.status alone is NOT enough: it is a stored value that only
+    // changes when something sweeps it, so a course whose payment month has
+    // ended can still read "Active" here and its classes would keep showing.
+    // The payment status is computed from the clock, so it is correct the
+    // instant the month ends, with no job having to run first.
+    const activeCourseIds = await getActiveCourseIdSet(student._id);
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -35,6 +42,9 @@ const getStudentTimetable = async (req, res) => {
     for (const enrollment of enrollments) {
       if (!enrollment.courseId) continue;
       const course = enrollment.courseId;
+
+      // Only courses the student has currently-paid access to.
+      if (!activeCourseIds.has(String(course._id))) continue;
 
       const sessions = await ClassSession.find({
         courseId: course._id,

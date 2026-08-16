@@ -2,14 +2,47 @@ const express = require("express");
 const router = express.Router();
 const User = require("../models/User");
 const Quiz = require("../models/Quiz");
+const Submission = require("../models/Submission");
 const Enrollment = require("../models/Enrollment/enrollment");
-const requireActivePayment = require("../middleware/requireActivePayment");
-const { requireAuth, requireRole } = require("../middleware/auth");
+const requireActiveCourseAccess = require("../middleware/requireActiveCourseAccess");
+const { requireAuth, requireRole, attachUserIfPresent } = require("../middleware/auth");
+const { courseIdForSubjectGrade } = require("../utils/courseLookup");
+
+const QUIZ_EXPIRED =
+  "Your monthly payment for this course has expired. Please renew your payment to access quizzes.";
+
+// A Quiz identifies its class the same way a Recording does — by teacher +
+// subject + grade + classType — so the course is resolved that way.
+const quizCourseId = async (req) => {
+  const quiz = await Quiz.findById(req.params.id);
+  if (!quiz) return null;
+  return courseIdForSubjectGrade({
+    subject: quiz.subject,
+    grade: quiz.grade,
+    classType: quiz.classType,
+    teacherId: quiz.teacherId,
+  });
+};
 
 // =====================================================
 // GET QUIZ FOR STUDENT USING ENROLLMENT
 // =====================================================
-router.get("/student/:enrollmentId/:email", requireActivePayment((req) => ({ email: req.params.email })), async (req, res) => {
+// requireAuth + the per-course gate: the :email param is caller-supplied and
+// was the only thing tying this request to a student, so an expired student
+// could pass a paid classmate's enrollmentId and email and read their quiz.
+// Identity now comes from the JWT, and the payment check is scoped to the
+// enrollment's own course rather than "any active payment".
+router.get(
+  "/student/:enrollmentId/:email",
+  requireAuth,
+  requireActiveCourseAccess(
+    async (req) => {
+      const enrollment = await Enrollment.findById(req.params.enrollmentId);
+      return enrollment ? enrollment.courseId : null;
+    },
+    { message: "Your monthly payment for this course has expired. Please renew your payment to access quizzes." }
+  ),
+  async (req, res) => {
   try {
     const { enrollmentId, email } = req.params;
 
@@ -34,18 +67,13 @@ if (!enrollment.courseId) {
   });
 }
 
-// Student's monthly access expired?
-if (enrollment.status !== "Active") {
-  return res.status(403).json({
-    message: "Your monthly access has expired. Please renew your payment.",
-  });
-}
+// Whether the payment is still current is decided by the route's
+// requireActiveCourseAccess gate above (computed from the clock), so the
+// stored Enrollment.status is no longer consulted for expiry here.
 
-// Security check
-// Security check
-const student = await User.findById(enrollment.studentId);
-
-if (!student || student.email !== email) {
+// This enrollment must belong to the caller. Compared against the verified
+// JWT rather than the :email URL param, which the caller controls.
+if (req.user?.role === "student" && String(enrollment.studentId) !== String(req.user.id)) {
   return res.status(403).json({
     message: "Unauthorized",
   });
@@ -190,9 +218,67 @@ router.get("/teacher/:teacherId", async (req, res) => {
       teacherId: req.params.teacherId,
     }).sort({
       createdAt: -1,
+    }).lean();
+
+    // The Results page shows each quiz's result summary (how many students
+    // submitted and their average). Those are NOT stored on the Quiz — they
+    // are derived from the existing Submission collection, which is why the
+    // page previously showed "--%" and 0 students for every quiz.
+    //
+    // One aggregate for all of this teacher's quizzes rather than a query per
+    // quiz. Purely ADDITIVE: the quiz objects are returned exactly as before
+    // with three extra fields, so TeacherQuizzes.js (the other consumer of
+    // this endpoint) is unaffected.
+    const quizIds = quizzes.map((q) => q._id);
+
+    const stats = quizIds.length
+      ? await Submission.aggregate([
+          { $match: { quizId: { $in: quizIds } } },
+          {
+            $project: {
+              quizId: 1,
+              score: 1,
+              answered: { $size: { $ifNull: ["$answers", []] } },
+            },
+          },
+          {
+            $group: {
+              _id: "$quizId",
+              totalStudents: { $sum: 1 },
+              // Percentage per submission, averaged. Uses the submission's own
+              // answer count as the denominator so this matches exactly what
+              // the per-quiz submissions page shows for each student.
+              averageScore: {
+                $avg: {
+                  $cond: [
+                    { $gt: ["$answered", 0] },
+                    { $multiply: [{ $divide: ["$score", "$answered"] }, 100] },
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ])
+      : [];
+
+    const statsByQuiz = new Map(stats.map((s) => [String(s._id), s]));
+
+    const withResults = quizzes.map((q) => {
+      const s = statsByQuiz.get(String(q._id));
+      return {
+        ...q,
+        totalStudents: s ? s.totalStudents : 0,
+        averageScore: s ? Math.round(s.averageScore) : 0,
+        // Stored totalMarks is 0 on every existing quiz, so fall back to the
+        // real total from the questions themselves.
+        totalMarks:
+          q.totalMarks ||
+          (q.questions || []).reduce((sum, question) => sum + (question.marks || 1), 0),
+      };
     });
 
-    res.json(quizzes);
+    res.json(withResults);
 
   } catch (err) {
 
@@ -240,7 +326,10 @@ router.get("/teacher/:teacherId/grade/:grade", async (req, res) => {
 // =====================================================
 // GET QUIZ BY ID
 // =====================================================
-router.get("/:id", async (req, res) => {
+// Gated for students: this returns the full quiz including its questions,
+// so an expired student must not be able to fetch it by id. Teachers and
+// admins pass straight through (the middleware ignores non-students).
+router.get("/:id", attachUserIfPresent, requireActiveCourseAccess(quizCourseId, { message: QUIZ_EXPIRED }), async (req, res) => {
   try {
 
     const quiz = await Quiz.findById(req.params.id);

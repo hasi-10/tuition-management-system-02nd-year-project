@@ -219,15 +219,14 @@ function QuizManagement() {
     <div className="container-fluid p-0" style={{ background: t.page, minHeight: "100vh" }}>
       <div className="row g-0">
         {/* SIDEBAR */}
-        <div className="col-lg-2">
+        <div className="col-auto">
           <TeacherSidebar />
         </div>
 
         {/* Main */}
         <div className="col">
           <TeacherTopNavbar
-            title="Quiz management"
-            subtitle="Create and manage quizzes and assessments"
+            title="Quiz management"
           />
 
           <div className="p-4">

@@ -101,6 +101,7 @@ function TeacherClassRecordings() {
   const [success, setSuccess] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [classFilter, setClassFilter] = useState("All Classes");
 
   const [youtubeConnected, setYoutubeConnected] = useState(
     () => localStorage.getItem(YOUTUBE_CONNECTED_KEY) === "true"
@@ -317,6 +318,19 @@ function TeacherClassRecordings() {
   const processingCount = recordings.filter((r) => r.uploadStatus === "PROCESSING").length;
   const coursesCovered = new Set(recordings.map((r) => `${r.grade}|${r.classType || ""}`)).size;
 
+  // ---- class filter (built from the recordings already loaded, so it
+  // needs no extra API call and can only ever offer classes that really
+  // have recordings) ----
+  const classLabelOf = (r) =>
+    `${r.subject || "Class"} – ${r.grade}${r.classType ? ` – ${r.classType}` : ""}`;
+
+  const classOptions = [...new Set(recordings.map(classLabelOf))].sort();
+
+  const visibleRecordings =
+    classFilter === "All Classes"
+      ? recordings
+      : recordings.filter((r) => classLabelOf(r) === classFilter);
+
   const StatCard = ({ icon, iconBg, iconColor, value, label }) => (
     <div className="col-6 col-md-3">
       <div className="rc-lift rounded-4 p-3 h-100" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: t.shadowSm }}>
@@ -359,9 +373,13 @@ function TeacherClassRecordings() {
       <TeacherSidebar />
 
       <div className="flex-grow-1" style={{ minHeight: "100vh" }}>
-        <TeacherTopNavbar title="Class Recordings" subtitle="Upload and manage your class recordings" />
+        <TeacherTopNavbar title="Class Recordings" />
 
-        <div className="container-fluid p-4" style={{ maxWidth: 1160 }}>
+        {/* maxWidth was capped at 1160px, which left a wide empty gutter on
+            both sides on normal screens. The content now fills the space
+            between the sidebar and the right edge, and stays responsive
+            because it is still a fluid container. */}
+        <div className="container-fluid p-4">
           {showYoutubeAlert && (
             <div className="alert alert-success mb-4" role="alert">
               <div className="fw-bold">✅ YouTube account connected successfully.</div>
@@ -411,6 +429,46 @@ function TeacherClassRecordings() {
               </div>
             </div>
 
+            {/* ---- CLASS FILTER (above the cards) ---- */}
+            {!loadingRecordings && recordings.length > 0 && (
+              <div className="d-flex align-items-center gap-2 flex-wrap mb-4">
+                <label className="fw-bold mb-0" style={{ fontSize: 12.5, color: t.text }}>Class</label>
+                <select
+                  value={classFilter}
+                  onChange={(e) => setClassFilter(e.target.value)}
+                  style={{
+                    fontSize: 13,
+                    color: t.text,
+                    background: t.surfaceSoft,
+                    border: `1px solid ${t.borderStrong}`,
+                    borderRadius: 12,
+                    padding: "9px 14px",
+                    outline: "none",
+                    minWidth: 260,
+                  }}
+                >
+                  <option value="All Classes">All Classes</option>
+                  {classOptions.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+
+                {classFilter !== "All Classes" && (
+                  <button
+                    className="rc-btn"
+                    onClick={() => setClassFilter("All Classes")}
+                    style={{ ...pill, background: t.surfaceSoft, color: t.text, border: `1px solid ${t.borderStrong}`, fontSize: 12.5, padding: "9px 16px" }}
+                  >
+                    Clear
+                  </button>
+                )}
+
+                <span className="ms-auto" style={{ fontSize: 12, color: t.textMuted }}>
+                  Showing {visibleRecordings.length} of {recordings.length}
+                </span>
+              </div>
+            )}
+
             {loadingRecordings ? (
               <div className="text-center rounded-4" style={{ background: t.surfaceSoft, color: t.textFaint, padding: "44px 20px", border: `1px dashed ${t.borderStrong}` }}>
                 <p className="mb-0" style={{ fontSize: 13 }}>Loading recordings…</p>
@@ -420,8 +478,13 @@ function TeacherClassRecordings() {
                 <FileEarmarkPlayFill size={34} style={{ opacity: 0.7, marginBottom: 10 }} />
                 <p className="mb-0" style={{ fontSize: 13 }}>No recordings uploaded yet.</p>
               </div>
+            ) : visibleRecordings.length === 0 ? (
+              <div className="text-center rounded-4" style={{ background: t.surfaceSoft, color: t.textFaint, padding: "44px 20px", border: `1px dashed ${t.borderStrong}` }}>
+                <FileEarmarkPlayFill size={34} style={{ opacity: 0.7, marginBottom: 10 }} />
+                <p className="mb-0" style={{ fontSize: 13 }}>No recordings for “{classFilter}”.</p>
+              </div>
             ) : (
-              recordings.map((r) => (
+              visibleRecordings.map((r) => (
                 <div key={r._id} className="rc-row d-flex align-items-center gap-3 flex-wrap rounded-4 p-3 mb-3" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
                   {/* thumbnail */}
                   <div className="flex-shrink-0" style={{ width: 120, height: 68, borderRadius: 12, position: "relative", overflow: "hidden", background: COLORS.navy }}>

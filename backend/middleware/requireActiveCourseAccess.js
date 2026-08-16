@@ -26,9 +26,26 @@
 const { getCourseStatusForStudent } = require("../utils/paymentAccessService");
 
 const COURSE_PAYMENT_EXPIRED_MESSAGE =
-  "Your monthly payment for this course has expired. Please renew your payment to access study materials.";
+  "Your monthly payment for this course has expired. Please renew your payment to continue.";
 
-function requireActiveCourseAccess(resolveIdentity) {
+// The authenticated student's id, or null.
+//
+// SECURITY: for a student this comes ONLY from the verified JWT — never
+// from req.body/query/params. Those are attacker-controlled, and a resolver
+// that read `req.query.studentId` would let an expired student pass the id
+// of any student with an active payment and walk straight through the gate.
+// Teachers/admins are never gated here (see below), so they don't need an id.
+function studentIdFromRequest(req) {
+  return req.user?.role === "student" ? req.user.id : null;
+}
+
+// requireActiveCourseAccess(resolveCourseId, { message })
+//
+// resolveCourseId(req) returns the courseId the request is trying to reach
+// (may be async — e.g. a /:id/view route must look the resource up first to
+// discover which course it belongs to), or null when this request isn't
+// about a specific course.
+function requireActiveCourseAccess(resolveCourseId, { message } = {}) {
   return async function (req, res, next) {
     try {
       // Never applies to admins/teachers — only ever gates a student request.
@@ -36,21 +53,25 @@ function requireActiveCourseAccess(resolveIdentity) {
         return next();
       }
 
-      // `await` on a plain (non-promise) return value resolves immediately,
-      // so this works whether resolveIdentity is sync or async.
-      const identity = await resolveIdentity(req);
-      if (!identity || !identity.studentId || !identity.courseId) {
-        // Nothing to check on this request — pass through rather than
-        // fail-closed on a wiring gap (same convention as requireActivePayment).
-        return next();
-      }
+      const studentId = studentIdFromRequest(req);
 
-      const { hasAccess } = await getCourseStatusForStudent(identity.studentId, identity.courseId);
+      // Not an identified student — nothing this middleware can check.
+      // Route-level requireAuth/requireRole decides whether an anonymous
+      // caller is allowed at all; this middleware only answers the payment
+      // question for a known student.
+      if (!studentId) return next();
+
+      // `await` on a plain (non-promise) value resolves immediately, so this
+      // works whether resolveCourseId is sync or async.
+      const courseId = await resolveCourseId(req);
+      if (!courseId) return next();
+
+      const { hasAccess } = await getCourseStatusForStudent(studentId, courseId);
 
       if (!hasAccess) {
         return res.status(403).json({
           success: false,
-          message: COURSE_PAYMENT_EXPIRED_MESSAGE,
+          message: message || COURSE_PAYMENT_EXPIRED_MESSAGE,
         });
       }
 
@@ -64,3 +85,4 @@ function requireActiveCourseAccess(resolveIdentity) {
 
 module.exports = requireActiveCourseAccess;
 module.exports.COURSE_PAYMENT_EXPIRED_MESSAGE = COURSE_PAYMENT_EXPIRED_MESSAGE;
+module.exports.studentIdFromRequest = studentIdFromRequest;

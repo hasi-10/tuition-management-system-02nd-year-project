@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import API from "../../services/api";
+import { formatGradeLabel, isALBatch } from "../../utils/classLevels";
 import {
   FileText,
   Eye,
@@ -27,7 +28,10 @@ const COLORS = {
 function TeacherResults() {
   const navigate = useNavigate();
   const [selectedGrade, setSelectedGrade] = useState("All");
-  const [grades, setGrades] = useState(["All"]);
+  // Chips are { label, grade, classType } objects — the initial value must
+  // match that shape, otherwise the first render (before the teacher loads)
+  // maps over a bare string and produces a keyless, blank chip.
+  const [grades, setGrades] = useState([{ label: "All", grade: "All", classType: null }]);
   const [quizResults, setQuizResults] = useState([]);
 
   useEffect(() => {
@@ -35,11 +39,56 @@ function TeacherResults() {
     loadQuizzes();
   }, []);
 
+  // The filter list comes entirely from THIS teacher's own record — the same
+  // document Admin edits — so it is always current with no hardcoded list.
+  //
+  // It must cover both halves of that record:
+  //   grades    -> O/L, e.g. "7"  (some legacy rows hold "Grade 7" instead)
+  //   alBatches -> A/L, e.g. { batchYear: "2027", classTypes: ["Revision"] }
+  //
+  // alBatches was previously ignored altogether, so a teacher's A/L quizzes
+  // (grade "2027 A/L Batch") had no chip and could never be filtered.
+  //
+  // Every label is normalised through formatGradeLabel and de-duplicated,
+  // because the stored O/L values are a mix of "Grade 8" and "7" — rendering
+  // them raw is what produced a chip reading "7".
   const loadTeacherGrades = async () => {
     try {
       const email = localStorage.getItem("email");
       const res = await API.get(`/teachers/email/${email}`);
-      setGrades(["All", ...res.data.grades]);
+
+      const olChips = (res.data.grades || []).map((g) => ({
+        label: formatGradeLabel(g),
+        grade: g,
+        classType: null,
+      }));
+
+      // One chip per batch + class type, e.g. "2027 A/L Batch - Revision".
+      const alChips = (res.data.alBatches || []).flatMap((b) =>
+        (b.classTypes || []).map((ct) => ({
+          label: `${b.batchYear} A/L Batch - ${ct}`,
+          grade: `${b.batchYear} A/L Batch`,
+          classType: ct,
+        }))
+      );
+
+      const seen = new Set();
+      const unique = [...olChips, ...alChips].filter((c) => {
+        if (seen.has(c.label)) return false;
+        seen.add(c.label);
+        return true;
+      });
+
+      // O/L first in numeric order, then batches.
+      unique.sort((a, b) => {
+        const aAL = isALBatch(a.grade);
+        const bAL = isALBatch(b.grade);
+        if (aAL !== bAL) return aAL ? 1 : -1;
+        if (!aAL) return (parseInt(a.label.replace(/\D/g, ""), 10) || 0) - (parseInt(b.label.replace(/\D/g, ""), 10) || 0);
+        return a.label.localeCompare(b.label);
+      });
+
+      setGrades([{ label: "All", grade: "All", classType: null }, ...unique]);
     } catch (err) {
       console.log(err);
     }
@@ -49,11 +98,14 @@ function TeacherResults() {
     try {
       const email = localStorage.getItem("email");
 
-      // Get logged teacher
+      // Get logged teacher.
+      //
+      // This must be the Teacher document's _id, NOT its userId. Quiz.teacherId
+      // is `ref: "Teacher"`, so it stores Teacher._id — sending the User._id
+      // here matched nothing and the page rendered zero quizzes and zero
+      // results. TeacherQuizzes.js already uses `_id` for the same endpoint.
       const teacherRes = await API.get(`/teachers/email/${email}`);
-      const teacherId = teacherRes.data.userId;
-
-      console.log("Teacher ID:", teacherId);
+      const teacherId = teacherRes.data._id;
 
       // Get teacher quizzes
       const res = await API.get(`/quizzes/teacher/${teacherId}`);
@@ -65,11 +117,22 @@ function TeacherResults() {
     }
   };
 
-  // Filter results based on selected grade
+  // Filter results based on the selected chip.
+  //
+  // Compared on the NORMALISED label rather than the raw stored string, because
+  // a teacher can hold "Grade 8" while their quizzes hold "8" (or vice versa) —
+  // a raw === comparison silently matched nothing for those.
+  // An A/L chip also has to match the quiz's classType, so
+  // "2027 A/L Batch - Revision" does not pull in the Theory quizzes.
+  const selectedChip = grades.find((g) => g.label === selectedGrade);
+
   const filteredResults =
-    selectedGrade === "All"
+    !selectedChip || selectedChip.label === "All"
       ? quizResults
-      : quizResults.filter((q) => q.grade === selectedGrade);
+      : quizResults.filter((q) => {
+          if (formatGradeLabel(q.grade) !== formatGradeLabel(selectedChip.grade)) return false;
+          return selectedChip.classType ? q.classType === selectedChip.classType : true;
+        });
 
   const t = {
     page: COLORS.bg,
@@ -122,13 +185,13 @@ function TeacherResults() {
     <div className="container-fluid p-0" style={{ background: t.page, minHeight: "100vh" }}>
       <div className="row g-0">
         {/* Sidebar */}
-        <div className="col-lg-2">
+        <div className="col-auto">
           <TeacherSidebar />
         </div>
 
         {/* Main Content */}
         <div className="col">
-          <TeacherTopNavbar title="Results" subtitle="Check your students' performance" />
+          <TeacherTopNavbar title="Results" />
 
           {/* Content */}
           <div className="container-fluid p-4">
@@ -176,16 +239,16 @@ function TeacherResults() {
 
             {/* ================= GRADE FILTER ================= */}
             <div className="d-flex flex-wrap gap-2 mb-4">
-              {grades.map((grade) => {
-                const active = selectedGrade === grade;
+              {grades.map((chip) => {
+                const active = selectedGrade === chip.label;
                 return (
                   <button
-                    key={grade}
+                    key={chip.label}
                     className="btn rounded-pill px-4 fw-bold border-0"
                     style={{ fontSize: "13px", padding: "8px 20px", ...(active ? primaryBtn : ghostBtn) }}
-                    onClick={() => setSelectedGrade(grade)}
+                    onClick={() => setSelectedGrade(chip.label)}
                   >
-                    {grade === "All" ? "All grades" : grade}
+                    {chip.label === "All" ? "All grades" : chip.label}
                   </button>
                 );
               })}
@@ -207,7 +270,11 @@ function TeacherResults() {
                         className="rounded-pill px-3 py-1 fw-bold"
                         style={{ background: COLORS.navy, color: COLORS.white, fontSize: "10.5px" }}
                       >
-                        {quiz.grade}
+                        {/* Normalised, so a quiz stored as "7" reads "Grade 7".
+                            A/L quizzes also show their class type, matching the
+                            "2027 A/L Batch - Revision" wording used elsewhere. */}
+                        {formatGradeLabel(quiz.grade)}
+                        {quiz.classType ? ` - ${quiz.classType}` : ""}
                       </span>
                     </div>
 

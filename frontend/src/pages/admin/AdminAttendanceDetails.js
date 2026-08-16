@@ -101,7 +101,7 @@ function AdminAttendanceDetails() {
         <div className="row g-0" style={{ height: "100vh" }}>
           <AdminSidebar />
           <div
-            className="col-lg-9 col-xl-10 d-flex align-items-center justify-content-center"
+            className="col d-flex align-items-center justify-content-center"
             style={{ background: darkMode ? "#2f343a" : "#eef2f7", height: "100vh" }}
           >
             <span style={{ color: darkMode ? "#fff" : "#001845" }}>
@@ -119,7 +119,7 @@ function AdminAttendanceDetails() {
         <AdminSidebar />
 
         <div
-          className="col-lg-9 col-xl-10"
+          className="col"
           style={{
             background: darkMode ? "#2f343a" : "#eef2f7",
             height: "100vh",
@@ -307,7 +307,7 @@ function AdminAttendanceDetails() {
             <div className="d-flex justify-content-end gap-3 mb-4">
               <button
                 className="btn btn-outline-secondary rounded-pill px-4"
-                onClick={() => navigate("/admin-class-attendance")}
+                onClick={() => navigate("/admin-attendance")}
               >
                 ← Back
               </button>

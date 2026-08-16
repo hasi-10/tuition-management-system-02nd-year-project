@@ -30,6 +30,30 @@ const teacherSchema = new mongoose.Schema({
 
   profileImage: { type: String, default: "" },
 
+  // Teacher notification preferences — stored on the existing Teacher
+  // document rather than in a new model, mirroring how a student's live on
+  // StudentProfile. Only keys backed by a real notification event are here:
+  // a flag with nothing behind it would be a switch that silently does
+  // nothing. Enforced in utils/notificationPreferences.js at the point the
+  // notification is created.
+  //
+  // Legacy teachers have no such subdocument at all — the enforcement helper
+  // only ever looks for an explicit `false`, so missing reads as enabled and
+  // existing teachers keep receiving everything.
+  notificationPreferences: {
+    // Suppresses teacher EMAILS only, never the in-app notification.
+    emailNotifications: { type: Boolean, default: true },
+    // "Upcoming class" reminder before one of this teacher's own classes
+    // starts (ClassReminder).
+    classReminders: { type: Boolean, default: true },
+    // One of this teacher's classes was cancelled, rescheduled, or an extra
+    // class was added (ClassCancelled / ClassRescheduled / General).
+    classChanges: { type: Boolean, default: true },
+    // "New Printed Material Request" — a student requests a printed copy of
+    // one of this teacher's materials (PrintedMaterialRequested).
+    materialRequests: { type: Boolean, default: true },
+  },
+
   // Google Calendar OAuth — enables real Meet links for this teacher's
   // classes/sessions instead of the simulated fallback. Only the refresh
   // token is actually used to mint fresh access tokens per call; the

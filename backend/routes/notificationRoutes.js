@@ -8,6 +8,7 @@ const {
   getNotificationsForRecipient,
   markAsRead,
   markAllAsRead,
+  dismissNotification,
 } = require("../controllers/NotificationController");
 
 // Every notification route now requires a real JWT. Before this, the id in
@@ -23,6 +24,9 @@ router.get("/recipient/:recipientId", getNotificationsForRecipient);
 
 router.get("/:studentId", getNotificationsForStudent);
 router.put("/:id/read", markAsRead);
+// Hides a notification from its owner's list. Sets `dismissed: true` only —
+// this is NOT a delete, and no delete route exists on this router.
+router.put("/:id/dismiss", dismissNotification);
 router.put("/:studentId/read-all", markAllAsRead);
 
 module.exports = router;

@@ -120,7 +120,7 @@ function TeacherAttendanceList() {
       <TeacherSidebar />
 
       <div className="flex-grow-1" style={{ background: BRAND.bg, minHeight: "100vh" }}>
-        <TeacherTopNavbar title="Attendance" subtitle="Select a class to view its attendance" />
+        <TeacherTopNavbar title="Attendance" />
 
         <div className="container-fluid p-4">
           {loading ? (

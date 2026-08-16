@@ -5,6 +5,8 @@ import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 import DeliveryDetailsModal from "../../components/admin/DeliveryDetailsModal";
 import API from "../../services/api";
+import { downloadDeliveryReportPdf } from "../../utils/deliveryDocument";
+import { formatClassLabel } from "../../utils/classLevels";
 
 import {
   Search,
@@ -17,6 +19,8 @@ import {
   ChevronUp,
   ClockHistory,
   Kanban,
+  Trash,
+  FileEarmarkArrowDown,
 } from "react-bootstrap-icons";
 
 // Brand palette — only these four colors are used anywhere in this file.
@@ -54,6 +58,15 @@ const RETIRED_STAGES = { Preparing: "In Transit", Dispatched: "In Transit" };
 const displayStatus = (status) => RETIRED_STAGES[status] || status;
 
 const STATUS_TABS = ["All", ...STEPS.map((s) => s.key), "Rejected"];
+
+// Tabs filter on the stored status but display the workflow wording, so the
+// bar reads: All / Requested / Approved / In transit / Delivered / Rejected.
+const tabLabel = (tab) => STEPS.find((s) => s.key === tab)?.label || tab;
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 const BOARD_COLUMNS = [...STEPS.map((s) => s.key), "Rejected"];
 
 const stepIndex = (status) => {
@@ -64,6 +77,17 @@ const stepIndex = (status) => {
 function AdminDeliveryTracking() {
   const [darkMode, setDarkMode] = useState(false);
   const [search, setSearch] = useState("");
+  // Dedicated tracking-code filter (the Teacher page already had one).
+  const [trackingSearch, setTrackingSearch] = useState("");
+  // Subject / teacher filters. "All" means no narrowing. The option lists are
+  // derived from the orders themselves (see subjectOptions/teacherOptions) so
+  // nothing here is hardcoded.
+  const [subjectFilter, setSubjectFilter] = useState("All");
+  const [teacherFilter, setTeacherFilter] = useState("All");
+  // Monthly delivery report selectors.
+  const [reportMonth, setReportMonth] = useState(MONTH_NAMES[new Date().getMonth()]);
+  const [reportYear, setReportYear] = useState(String(new Date().getFullYear()));
+  const [reportMessage, setReportMessage] = useState(null);
   const [statusTab, setStatusTab] = useState("All");
   const [viewMode, setViewMode] = useState("timeline"); // timeline | board
   const [expanded, setExpanded] = useState(() => new Set());
@@ -104,15 +128,117 @@ function AdminDeliveryTracking() {
     }
   };
 
+  // Requested -> Approved / Rejected. This first step used to live only on the
+  // Order Material page; the whole lifecycle is managed here now. Both call
+  // the existing endpoints, so the student notifications are unchanged.
+  const [acting, setActing] = useState(null);
+
+  const runAction = async (order, fn, failMessage) => {
+    setActing(order._id);
+    try {
+      await fn();
+      await loadOrders();
+      setViewingOrder((prev) => (prev && prev._id === order._id ? null : prev));
+    } catch (err) {
+      console.log(err);
+      alert(err.response?.data?.message || failMessage);
+    } finally {
+      setActing(null);
+    }
+  };
+
+  const approveOrder = (order) =>
+    runAction(
+      order,
+      () => API.put(`/material-requests/${order._id}/approve`, { reviewedBy: "admin" }),
+      "Failed to approve this request."
+    );
+
+  // Years that actually occur in the data, plus the current year, so a month
+  // with no records can still be chosen and answered with a clear message.
+  const reportYearOptions = useMemo(() => {
+    const years = new Set(
+      orders.filter((o) => o.createdAt).map((o) => String(new Date(o.createdAt).getFullYear()))
+    );
+    years.add(String(new Date().getFullYear()));
+    return [...years].sort((a, b) => Number(b) - Number(a));
+  }, [orders]);
+
+  // Builds the PDF from the records already loaded — same generator the
+  // payment documents use.
+  const downloadReport = () => {
+    const count = downloadDeliveryReportPdf({ month: reportMonth, year: reportYear, orders });
+    setReportMessage(
+      count > 0
+        ? { type: "success", text: `${reportMonth} ${reportYear} report downloaded — ${count} record${count !== 1 ? "s" : ""}.` }
+        : { type: "error", text: `No delivery records found for ${reportMonth} ${reportYear}.` }
+    );
+  };
+
+  // Deletes ONE record by its own id, after confirming.
+  const deleteOrder = (order) => {
+    const label = `${order.studentName || "this student"} — ${order.lessonTitle || "this material"}`;
+    if (!window.confirm(`Delete this delivery record?\n\n${label}\n\nThis cannot be undone.`)) return;
+
+    runAction(
+      order,
+      () => API.delete(`/material-requests/${order._id}`),
+      "Failed to delete this delivery record."
+    );
+  };
+
+  const rejectOrder = (order) => {
+    const reason = window.prompt("Reason for rejecting this request (optional):") || "";
+    runAction(
+      order,
+      () => API.put(`/material-requests/${order._id}/reject`, { reviewedBy: "admin", rejectionReason: reason }),
+      "Failed to reject this request."
+    );
+  };
+
+  // General search — student, material or tracking number.
   const matchesQuery = (o) =>
     (o.studentName || "").toLowerCase().includes(search.toLowerCase()) ||
     (o.lessonTitle || "").toLowerCase().includes(search.toLowerCase()) ||
     (o.trackingNumber || "").toLowerCase().includes(search.toLowerCase());
 
-  const filteredOrders = orders.filter(
-    (o) => matchesQuery(o) && (statusTab === "All" || displayStatus(o.status) === statusTab)
+  // Dedicated tracking-code filter, matching the Teacher page. The general
+  // search above already matched trackingNumber, but there was no labelled
+  // way to narrow by tracking code alone — a code that happened to appear in
+  // a student or material name would also pull in unrelated orders. This
+  // matches ONLY the real trackingNumber field, case-insensitively and
+  // partially, and combines with the search box and the status tabs.
+  const trackingQuery = trackingSearch.trim().toLowerCase();
+  const matchesTracking = (o) =>
+    trackingQuery === "" || (o.trackingNumber || "").toLowerCase().includes(trackingQuery);
+
+  // Subject and teacher filters. Both read the values already carried on each
+  // delivery record — `subject` is copied onto the MaterialRequest when the
+  // order is placed, and `teacherName` is resolved from teacherId by
+  // getAllRequests — so this is the same dataset, just narrowed.
+  const matchesSubject = (o) => subjectFilter === "All" || (o.subject || "") === subjectFilter;
+  const matchesTeacher = (o) => teacherFilter === "All" || (o.teacherName || "") === teacherFilter;
+
+  // Only the values that actually occur in the loaded orders are offered, so
+  // no option can ever produce an empty result set.
+  const subjectOptions = useMemo(
+    () => [...new Set(orders.map((o) => o.subject).filter(Boolean))].sort(),
+    [orders]
   );
-  const boardOrders = orders.filter(matchesQuery);
+  const teacherOptions = useMemo(
+    () => [...new Set(orders.map((o) => o.teacherName).filter(Boolean))].sort(),
+    [orders]
+  );
+
+  // Every filter is ANDed, so subject + teacher + tracking code + status +
+  // search all combine.
+  const matchesAllFilters = (o) =>
+    matchesQuery(o) && matchesTracking(o) && matchesSubject(o) && matchesTeacher(o);
+
+  const filteredOrders = orders.filter(
+    (o) => matchesAllFilters(o) && (statusTab === "All" || displayStatus(o.status) === statusTab)
+  );
+  const boardOrders = orders.filter(matchesAllFilters);
 
   const toggleExpanded = (id) => {
     setExpanded((prev) => {
@@ -175,7 +301,7 @@ function AdminDeliveryTracking() {
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+        <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title="Delivery tracking" subtitle="Track printed material requests and delivery status" />
 
           <div className="container-fluid p-4">
@@ -282,12 +408,71 @@ function AdminDeliveryTracking() {
                 <input
                   type="text"
                   className="form-control rounded-pill ps-5 py-2"
-                  placeholder="Search orders..."
+                  placeholder="Search by student or material..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   style={{ ...fieldStyle, fontSize: "13.5px" }}
                 />
               </div>
+
+              {/* Dedicated tracking-code filter — narrows on the real
+                  trackingNumber stored on each MaterialRequest, the same value
+                  shown on the cards. Case-insensitive and partial. */}
+              <div className="position-relative" style={{ minWidth: "240px" }}>
+                <Truck
+                  className="position-absolute"
+                  size={15}
+                  style={{ top: "50%", left: "18px", transform: "translateY(-50%)", color: t.textMuted }}
+                />
+                <input
+                  type="text"
+                  className="form-control rounded-pill ps-5 py-2"
+                  placeholder="Filter by Tracking Code..."
+                  value={trackingSearch}
+                  onChange={(e) => setTrackingSearch(e.target.value)}
+                  style={{ ...fieldStyle, fontSize: "13.5px" }}
+                />
+              </div>
+
+              {/* Subject filter — options come from the subjects actually
+                  present on the delivery records, never a hardcoded list. */}
+              <select
+                className="form-select rounded-pill py-2"
+                style={{ ...fieldStyle, fontSize: "13.5px", minWidth: "170px", maxWidth: "210px" }}
+                value={subjectFilter}
+                onChange={(e) => setSubjectFilter(e.target.value)}
+                aria-label="Filter by subject"
+              >
+                <option value="All">All subjects</option>
+                {subjectOptions.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+
+              {/* Teacher filter — teacherName is resolved server-side from the
+                  teacherId on each request, so these are real teacher records. */}
+              <select
+                className="form-select rounded-pill py-2"
+                style={{ ...fieldStyle, fontSize: "13.5px", minWidth: "170px", maxWidth: "210px" }}
+                value={teacherFilter}
+                onChange={(e) => setTeacherFilter(e.target.value)}
+                aria-label="Filter by teacher"
+              >
+                <option value="All">All teachers</option>
+                {teacherOptions.map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+
+              {(trackingSearch.trim() !== "" || subjectFilter !== "All" || teacherFilter !== "All") && (
+                <button
+                  className="btn btn-sm rounded-pill fw-bold border-0"
+                  style={{ fontSize: "12px", padding: "7px 16px", background: t.surface, color: t.text, border: `1px solid ${t.border}` }}
+                  onClick={() => { setTrackingSearch(""); setSubjectFilter("All"); setTeacherFilter("All"); }}
+                >
+                  Clear
+                </button>
+              )}
 
               <div className="d-flex rounded-pill p-1" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
                 <button
@@ -309,6 +494,58 @@ function AdminDeliveryTracking() {
               </div>
             </div>
 
+            {/* ================= MONTHLY DELIVERY REPORT =================
+                Pick a month/year and download that month's delivery records as
+                a PDF. Built from the records already on this page using the
+                same generator the payment documents use. */}
+            <div className="rounded-4 p-3 mb-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
+              <div className="d-flex align-items-end gap-3 flex-wrap">
+                <div>
+                  <label className="fw-bold d-block mb-2" style={{ fontSize: 12, color: t.text }}>Month</label>
+                  <select
+                    className="form-select form-select-sm rounded-pill"
+                    value={reportMonth}
+                    aria-label="Report month"
+                    onChange={(e) => { setReportMonth(e.target.value); setReportMessage(null); }}
+                    style={{ ...fieldStyle, fontSize: 12.5, minWidth: 150 }}
+                  >
+                    {MONTH_NAMES.map((m) => (<option key={m} value={m}>{m}</option>))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="fw-bold d-block mb-2" style={{ fontSize: 12, color: t.text }}>Year</label>
+                  <select
+                    className="form-select form-select-sm rounded-pill"
+                    value={reportYear}
+                    aria-label="Report year"
+                    onChange={(e) => { setReportYear(e.target.value); setReportMessage(null); }}
+                    style={{ ...fieldStyle, fontSize: 12.5, minWidth: 110 }}
+                  >
+                    {reportYearOptions.map((y) => (<option key={y} value={y}>{y}</option>))}
+                  </select>
+                </div>
+
+                <button
+                  className="btn btn-sm rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                  style={{ background: COLORS.primary, color: COLORS.white, fontSize: 12.5, padding: "8px 18px" }}
+                  onClick={downloadReport}
+                >
+                  <FileEarmarkArrowDown size={14} />
+                  Download Monthly Report
+                </button>
+
+                {reportMessage && (
+                  <span
+                    className="fw-semibold"
+                    style={{ fontSize: 12.5, color: reportMessage.type === "error" ? "#ef4444" : "#198754" }}
+                  >
+                    {reportMessage.text}
+                  </span>
+                )}
+              </div>
+            </div>
+
             {loading ? (
               <div className="text-center py-5" style={{ color: t.textMuted, fontSize: 13 }}>Loading…</div>
             ) : (
@@ -326,7 +563,11 @@ function AdminDeliveryTracking() {
                             style={{ fontSize: "12px", padding: "8px 16px", ...(active ? navyBtn : ghostBtn) }}
                             onClick={() => setStatusTab(tab)}
                           >
-                            {tab}
+                            {/* "Pending" is the STORED value; the workflow calls
+                                that first stage "Requested", so the tab shows
+                                the workflow label while still filtering on the
+                                stored value. */}
+                            {tabLabel(tab)}
                           </button>
                         );
                       })}
@@ -351,24 +592,97 @@ function AdminDeliveryTracking() {
                           <div key={order._id} className="rounded-4 p-4 mb-3" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
                             <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
                               <div className="d-flex flex-wrap align-items-center gap-2">
+                                {/* Real tracking number once one has been issued;
+                                    the short record id is only a fallback for
+                                    requests that have not been approved yet. */}
                                 <span className="fw-bold" style={{ fontSize: "14.5px", color: t.text }}>
-                                  {order._id.slice(-8).toUpperCase()}
+                                  {order.trackingNumber || order._id.slice(-8).toUpperCase()}
                                 </span>
                                 <span className="rounded-pill px-3 py-1 fw-bold" style={{ background: tone.bg, color: tone.color, fontSize: "10.5px" }}>
                                   {order.status}
                                 </span>
                                 <span style={{ fontSize: "12px", color: t.textMuted }}>
-                                  {order.studentName} &middot; {order.lessonTitle}
+                                  {[
+                                    order.studentName,
+                                    formatClassLabel(order.grade, order.classType),
+                                    order.subject,
+                                    order.teacherName,
+                                    order.lessonTitle,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
                                 </span>
                               </div>
 
-                              <div className="d-flex align-items-center gap-2">
+                              <div className="d-flex align-items-center gap-2 flex-wrap">
+                                {/* Full lifecycle, in order. Each step offers
+                                    only the transition the backend accepts:
+                                    Pending -> Approved/Rejected,
+                                    Approved -> In Transit,
+                                    In Transit -> Delivered. */}
+                                {order.status === "Pending" && (
+                                  <>
+                                    <button
+                                      className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                                      style={{ background: "#10b9811f", color: "#10b981", fontSize: "12.5px", padding: "8px 18px" }}
+                                      disabled={acting === order._id}
+                                      onClick={() => approveOrder(order)}
+                                    >
+                                      <CheckCircleFill size={13} /> Approve
+                                    </button>
+                                    <button
+                                      className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                                      style={{ background: "#ef44441f", color: "#ef4444", fontSize: "12.5px", padding: "8px 18px" }}
+                                      disabled={acting === order._id}
+                                      onClick={() => rejectOrder(order)}
+                                    >
+                                      <XCircleFill size={13} /> Reject
+                                    </button>
+                                  </>
+                                )}
+
+                                {order.status === "Approved" && (
+                                  <button
+                                    className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                                    style={{ background: "#8b5cf61f", color: "#8b5cf6", fontSize: "12.5px", padding: "8px 18px" }}
+                                    disabled={acting === order._id}
+                                    onClick={() => handleStatusUpdate(order, "In Transit")}
+                                  >
+                                    <Truck size={13} /> Mark as In Transit
+                                  </button>
+                                )}
+
+                                {order.status === "In Transit" && (
+                                  <button
+                                    className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                                    style={{ background: "#10b9811f", color: "#10b981", fontSize: "12.5px", padding: "8px 18px" }}
+                                    disabled={acting === order._id}
+                                    onClick={() => handleStatusUpdate(order, "Delivered")}
+                                  >
+                                    <CheckCircleFill size={13} /> Mark as Delivered
+                                  </button>
+                                )}
+
                                 <button
                                   className="btn rounded-pill fw-bold border-0 px-4"
                                   style={{ ...navyBtn, fontSize: "12.5px" }}
                                   onClick={() => setViewingOrder(order)}
                                 >
                                   View details
+                                </button>
+
+                                {/* Removes this one record. Confirms first and
+                                    passes this order's own id, so no other row
+                                    can be affected. */}
+                                <button
+                                  className="btn rounded-pill fw-bold border-0 d-flex align-items-center gap-2"
+                                  style={{ background: "#ef44441f", color: "#ef4444", fontSize: "12.5px", padding: "8px 16px" }}
+                                  disabled={acting === order._id}
+                                  onClick={() => deleteOrder(order)}
+                                  title="Delete this delivery record"
+                                >
+                                  <Trash size={13} />
+                                  Delete
                                 </button>
                                 {!isRejected && (
                                   <button
@@ -464,6 +778,47 @@ function AdminDeliveryTracking() {
                                     </div>
                                     <div className="fw-bold" style={{ fontSize: "12.5px", color: t.text }}>
                                       {order.deliveryAddress || "—"}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Subject is stored on the MaterialRequest when
+                                    the order is placed; teacherName is resolved
+                                    from teacherId server-side. Neither is
+                                    hardcoded here. */}
+                                <div className="col-md-4 col-6">
+                                  <div className="rounded-4 p-3" style={{ background: t.surfaceSoft }}>
+                                    <div style={{ fontSize: "10px", color: t.textMuted }} className="mb-1">
+                                      Subject
+                                    </div>
+                                    <div className="fw-bold" style={{ fontSize: "12.5px", color: t.text }}>
+                                      {order.subject || "—"}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="col-md-4 col-6">
+                                  <div className="rounded-4 p-3" style={{ background: t.surfaceSoft }}>
+                                    <div style={{ fontSize: "10px", color: t.textMuted }} className="mb-1">
+                                      Teacher
+                                    </div>
+                                    <div className="fw-bold" style={{ fontSize: "12.5px", color: t.text }}>
+                                      {order.teacherName || "—"}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Grade / batch of the course this order's
+                                    material belongs to. grade and classType are
+                                    copied onto the MaterialRequest when the
+                                    order is placed, so a student enrolled in
+                                    several courses still shows the right one. */}
+                                <div className="col-md-4 col-6">
+                                  <div className="rounded-4 p-3" style={{ background: t.surfaceSoft }}>
+                                    <div style={{ fontSize: "10px", color: t.textMuted }} className="mb-1">
+                                      Grade / batch
+                                    </div>
+                                    <div className="fw-bold" style={{ fontSize: "12.5px", color: t.text }}>
+                                      {formatClassLabel(order.grade, order.classType) || "—"}
                                     </div>
                                   </div>
                                 </div>

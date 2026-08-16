@@ -428,7 +428,7 @@ function TeacherAttendanceAnalytics() {
       <TeacherSidebar />
 
       <div className="flex-grow-1" style={{ background: "#F4F6FB", minHeight: "100vh" }}>
-        <TeacherTopNavbar title="Attendance Analytics" subtitle="Attendance trends across all your classes" />
+        <TeacherTopNavbar title="Attendance Analytics" />
 
         <div className="container-fluid p-4">
           {/* Filters */}

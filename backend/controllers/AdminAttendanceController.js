@@ -275,10 +275,13 @@ const getAdminAttendance = async (req, res) => {
     // not the status-filtered filteredRows, since "average attendance
     // while excluding a status" isn't a meaningful number (same rule the
     // structural metrics below already followed before this change). ----
+    // courseById supplies start/end times for sessions that predate
+    // ClassSession storing its own — the percentage is time-based now.
     const perStudentCourseStats = buildPerStudentCourseStats({
       sessions,
       attendanceRows,
       enrolledStudentsByCourse: studentsByCourse,
+      courseById: Object.fromEntries(courses.map((c) => [c._id.toString(), c])),
     });
 
     const studentCourseStats = perStudentCourseStats.map((s) => {

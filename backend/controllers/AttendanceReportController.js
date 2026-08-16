@@ -1,31 +1,52 @@
 const ClassSession = require("../models/ClassSession");
 const Attendance = require("../models/Attendance");
 const Enrollment = require("../models/Enrollment/enrollment");
+const Course = require("../models/Course/course");
+const { percentageAcrossSessions } = require("../utils/attendanceDuration");
 
-// Percentage is always attended / Completed sessions only — Scheduled
+// Percentage is always measured over Completed sessions only — Scheduled
 // (hasn't happened yet) and Cancelled (never happened) sessions don't
 // count toward the denominator.
+//
+// It is TIME-BASED: each session contributes the fraction of its scheduled
+// duration the student was actually connected for, not a flat 1 for having
+// turned up at all. Joining for the last 2 minutes of a 60-minute class
+// contributes 0.033, not 1 — which is the bug this replaces.
+//
+// attendedCount is still returned, unchanged, as the count of sessions the
+// student attended at all: the Student Dashboard and reports show it as
+// "classes attended", which is a genuinely different figure from the
+// percentage and is still correct as a count.
 async function computeAttendanceForStudent(courseId, studentId) {
   const completedSessions = await ClassSession.find({
     courseId,
     status: "Completed",
-  }).select("_id");
+  }).select("_id courseId date startTime endTime");
 
-  const completedSessionIds = completedSessions.map((s) => s._id);
-  const totalSessions = completedSessionIds.length;
+  const totalSessions = completedSessions.length;
 
-  const attendedCount =
-    totalSessions === 0
-      ? 0
-      : await Attendance.countDocuments({
-          courseId,
-          studentId,
-          sessionId: { $in: completedSessionIds },
-        });
+  if (totalSessions === 0) {
+    return { totalSessions: 0, attendedCount: 0, percentage: 0 };
+  }
 
-  const percentage = totalSessions === 0 ? 0 : Math.round((attendedCount / totalSessions) * 100);
+  const rows = await Attendance.find({
+    courseId,
+    studentId,
+    sessionId: { $in: completedSessions.map((s) => s._id) },
+  });
 
-  return { totalSessions, attendedCount, percentage };
+  const bySession = {};
+  rows.forEach((r) => {
+    bySession[String(r.sessionId)] = r;
+  });
+
+  // Only needed for older sessions that never stored their own times.
+  const course = await Course.findById(courseId).select("startTime endTime");
+  const courseById = course ? { [String(courseId)]: course } : {};
+
+  const { percentage } = percentageAcrossSessions(completedSessions, bySession, courseById);
+
+  return { totalSessions, attendedCount: rows.length, percentage };
 }
 
 // =================================

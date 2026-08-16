@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const requireActivePayment = require("../middleware/requireActivePayment");
+const { attachUserIfPresent, pinStudentParam } = require("../middleware/auth");
 
 const {
   createAssessment,
@@ -33,6 +34,8 @@ router.post("/:id/marks", saveMarks);
 // source of results is protected exactly as consistently as the old one.
 router.get(
   "/student/:studentId",
+  attachUserIfPresent,
+  pinStudentParam("studentId"),
   requireActivePayment((req) => ({ studentId: req.params.studentId })),
   getStudentAssessmentResults
 );

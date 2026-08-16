@@ -4,8 +4,7 @@ import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 import API from "../../services/api";
 
-import {
-  ArrowLeft,
+import {
   Plus,
   Trash,
   MortarboardFill,
@@ -153,18 +152,12 @@ function AdminCreateQuiz() {
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+        <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title="Create Quiz" subtitle="Create a quiz for any teacher's class" />
 
-          <div className="container-fluid p-4" style={{ maxWidth: 900 }}>
-            <button
-              onClick={backToQuizzes}
-              className="btn btn-sm rounded-pill fw-bold border-0 d-flex align-items-center gap-2 mb-3"
-              style={{ background: t.surfaceSoft, color: t.text, fontSize: 12.5, padding: "8px 16px" }}
-            >
-              <ArrowLeft size={13} /> Back to Quizzes
-            </button>
-
+          {/* Uses the full available width — the previous maxWidth: 900 left
+              most of the page empty on a normal admin screen. */}
+          <div className="container-fluid p-4">
             <div className="d-flex align-items-center gap-2 mb-4">
               <PatchQuestionFill size={20} color={COLORS.primary} />
               <div>

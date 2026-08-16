@@ -45,6 +45,17 @@ const notificationSchema = new mongoose.Schema(
       default: "General",
     },
 
+    // Student-side "dismissed from my list" flag. Separate from isRead:
+    // reading a notification and clearing it off the panel are different
+    // actions. Setting this NEVER deletes the document — the notification
+    // stays in the collection as history, it is just filtered out of the
+    // student's own list. Defaults to false so every notification created
+    // before this field existed keeps behaving exactly as it did.
+    dismissed: {
+      type: Boolean,
+      default: false,
+    },
+
     title: {
       type: String,
       required: true,

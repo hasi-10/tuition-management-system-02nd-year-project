@@ -99,7 +99,7 @@ function AdminProfile() {
       <div className="row g-0">
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, minHeight: "100vh" }}>
+        <div className="col" style={{ background: t.page, minHeight: "100vh" }}>
           <AdminTopNavbar title="My profile" subtitle="Manage your personal information and security" />
 
           <div className="container-fluid p-4">

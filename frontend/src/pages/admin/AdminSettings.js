@@ -9,6 +9,7 @@ import {
   CheckCircleFill,
 } from "react-bootstrap-icons";
 
+import API from "../../services/api";
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 
@@ -36,10 +37,75 @@ function AdminSettings() {
   const [darkMode, setDarkMode] = useState(false);
   const [activeSection, setActiveSection] = useState("email");
 
+  // Admin notification preferences, loaded from and saved to MongoDB.
+  // Everything on by default — matches the schema default, so the UI and the
+  // database agree for an admin who has never opened this page.
+  const [prefs, setPrefs] = useState({ materialRequests: true });
+  const [saving, setSaving] = useState(false);
+  const [prefsMessage, setPrefsMessage] = useState(null);
+
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
     setDarkMode(savedTheme === "dark");
+    loadPreferences();
   }, []);
+
+  // The admin is identified from the JWT on the server, so nothing is passed
+  // here — and a fresh token after logging back in resolves to the same admin
+  // document, which is why saved values survive a new session.
+  const loadPreferences = async () => {
+    try {
+      const res = await API.get("/admin/settings/notifications");
+      if (res.data?.data) setPrefs(res.data.data);
+    } catch (error) {
+      // Leave the defaults showing rather than blanking the page.
+      console.error("Error loading admin notification settings:", error);
+    }
+  };
+
+  const handleToggle = (key) => (e) => {
+    setPrefs((prev) => ({ ...prev, [key]: e.target.checked }));
+    setPrefsMessage(null);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setPrefsMessage(null);
+    try {
+      const res = await API.put("/admin/settings/notifications", { preferences: prefs });
+      // Show what the server actually stored, not what was sent.
+      if (res.data?.data) setPrefs(res.data.data);
+      setPrefsMessage({ type: "success", text: "Settings saved successfully." });
+    } catch (error) {
+      console.error("Error saving admin notification settings:", error);
+      setPrefsMessage({
+        type: "error",
+        text: error.response?.data?.message || "Failed to save settings. Please try again.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Restores the documented defaults on the server, then reflects them here.
+  // Theme is a separate, local-only preference and is deliberately untouched.
+  const handleReset = async () => {
+    setSaving(true);
+    setPrefsMessage(null);
+    try {
+      const res = await API.post("/admin/settings/notifications/reset");
+      if (res.data?.data) setPrefs(res.data.data);
+      setPrefsMessage({ type: "success", text: "Settings reset to defaults." });
+    } catch (error) {
+      console.error("Error resetting admin notification settings:", error);
+      setPrefsMessage({
+        type: "error",
+        text: error.response?.data?.message || "Failed to reset settings. Please try again.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   // ---- theme tokens (derived only from navy / orange / white / bg) ----
   const t = {
@@ -55,17 +121,22 @@ function AdminSettings() {
   const ghostBtn = { background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` };
   const primaryBtn = { background: COLORS.primary, color: COLORS.white, border: "none", boxShadow: "0 6px 16px rgba(255,146,4,0.30)" };
 
-  const ToggleRow = ({ label, defaultChecked, checked, onChange, isLast }) => (
+  // Fully controlled — `checked` always comes from state, which comes from the
+  // database. The old `defaultChecked` prop is gone: it made every switch
+  // uncontrolled, so nothing it displayed reflected any stored value.
+  const ToggleRow = ({ label, desc, checked, onChange, isLast }) => (
     <div
-      className="d-flex align-items-center justify-content-between py-3"
+      className="d-flex align-items-center justify-content-between py-3 gap-3"
       style={{ borderBottom: isLast ? "none" : `1px solid ${t.border}` }}
     >
-      <span style={{ fontSize: "13.5px", color: t.text }}>{label}</span>
-      <div className="form-check form-switch mb-0">
+      <div>
+        <div style={{ fontSize: "13.5px", color: t.text }}>{label}</div>
+        {desc && <div style={{ fontSize: "11.5px", color: t.textMuted }}>{desc}</div>}
+      </div>
+      <div className="form-check form-switch mb-0 flex-shrink-0">
         <input
           className="form-check-input"
           type="checkbox"
-          defaultChecked={defaultChecked}
           checked={checked}
           onChange={onChange}
           style={{ width: "40px", height: "22px", cursor: "pointer", accentColor: COLORS.navy }}
@@ -86,18 +157,29 @@ function AdminSettings() {
     </div>
   );
 
-  const emailToggles = [
-    { label: "Receive payment notifications", defaultChecked: true },
-    { label: "Receive new student registration emails", defaultChecked: true },
-    { label: "Receive weekly system reports", defaultChecked: false },
+  // Every switch here controls a real admin notification event — see
+  // backend/utils/notificationPreferences.js, where the key is enforced at the
+  // point the notification is created.
+  //
+  // The payment / quiz / study material / attendance / reports / assessment /
+  // delivery-tracking / request-management switches that used to be listed
+  // here were removed: none of them has a notification event addressed to an
+  // admin anywhere in the backend, and the whole page saved to nothing at all
+  // (Save was an alert(), Reset was a page reload). Rather than fabricate
+  // events to make them look functional, they stay out until the matching
+  // notifications actually exist.
+  const notificationToggles = [
+    {
+      key: "materialRequests",
+      label: "Material request notifications",
+      desc: "Get notified when a student requests a printed copy of a study material.",
+    },
   ];
 
-  const notificationToggles = [
-    { label: "Enable system notifications", defaultChecked: true },
-    { label: "Payment notifications", defaultChecked: true },
-    { label: "Quiz notifications", defaultChecked: true },
-    { label: "Delivery notifications", defaultChecked: true },
-  ];
+  // The three email switches were removed for the same reason: the backend
+  // sends no email to an admin at all. The only sendMail calls are three
+  // student class emails and the password reset.
+  const emailToggles = [];
 
   const systemInfoLeft = [
     { label: "System name", value: "O'guru Online Institute" },
@@ -119,7 +201,7 @@ function AdminSettings() {
       <div className="row g-0">
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, minHeight: "100vh" }}>
+        <div className="col" style={{ background: t.page, minHeight: "100vh" }}>
           <AdminTopNavbar title="Settings" subtitle="Manage your system preferences" />
 
           <div className="container-fluid p-4">
@@ -176,13 +258,23 @@ function AdminSettings() {
                   </small>
 
                   {activeSection === "email" &&
-                    emailToggles.map((row, i) => (
-                      <ToggleRow
-                        key={row.label}
-                        label={row.label}
-                        defaultChecked={row.defaultChecked}
-                        isLast={i === emailToggles.length - 1}
-                      />
+                    (emailToggles.length === 0 ? (
+                      <div style={{ fontSize: "12.5px", color: t.textMuted }}>
+                        No admin email notifications are available yet — the system does not
+                        currently send any email to administrators. Settings will appear here
+                        once it does.
+                      </div>
+                    ) : (
+                      emailToggles.map((row, i) => (
+                        <ToggleRow
+                          key={row.key}
+                          label={row.label}
+                          desc={row.desc}
+                          checked={!!prefs[row.key]}
+                          onChange={handleToggle(row.key)}
+                          isLast={i === emailToggles.length - 1}
+                        />
+                      ))
                     ))}
 
                   {activeSection === "theme" && (
@@ -201,9 +293,11 @@ function AdminSettings() {
                   {activeSection === "notifications" &&
                     notificationToggles.map((row, i) => (
                       <ToggleRow
-                        key={row.label}
+                        key={row.key}
                         label={row.label}
-                        defaultChecked={row.defaultChecked}
+                        desc={row.desc}
+                        checked={!!prefs[row.key]}
+                        onChange={handleToggle(row.key)}
                         isLast={i === notificationToggles.length - 1}
                       />
                     ))}
@@ -236,18 +330,45 @@ function AdminSettings() {
 
                 {/* ================= ACTION BAR ================= */}
                 <div className="rounded-4 p-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
-                  <div className="d-flex flex-wrap justify-content-end gap-3">
-                    <button className="btn rounded-pill fw-bold px-4" style={ghostBtn} onClick={() => window.location.reload()}>
+                  <div className="d-flex flex-wrap justify-content-end align-items-center gap-3">
+                    {prefsMessage && (
+                      <span
+                        className="fw-semibold me-auto"
+                        style={{
+                          fontSize: "13px",
+                          color: prefsMessage.type === "success" ? "#198754" : "#DC3545",
+                        }}
+                      >
+                        {prefsMessage.text}
+                      </span>
+                    )}
+
+                    <button
+                      className="btn rounded-pill fw-bold px-4"
+                      style={ghostBtn}
+                      onClick={handleReset}
+                      disabled={saving}
+                    >
                       Reset settings
                     </button>
 
                     <button
                       className="btn rounded-pill fw-bold px-4 border-0 d-flex align-items-center gap-2"
                       style={primaryBtn}
-                      onClick={() => alert("Settings saved successfully!")}
+                      onClick={handleSave}
+                      disabled={saving}
                     >
-                      <SaveFill size={14} />
-                      Save changes
+                      {saving ? (
+                        <>
+                          <span className="spinner-border spinner-border-sm" role="status" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <SaveFill size={14} />
+                          Save changes
+                        </>
+                      )}
                     </button>
                   </div>
                 </div>

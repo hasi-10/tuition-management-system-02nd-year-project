@@ -121,13 +121,20 @@ function TeacherProfileDropdown({
               Settings
             </button>
 
-            <button
-              className="btn btn-danger w-100 rounded-3 fw-bold py-2 mx-2 my-2"
-              onClick={handleLogout}
-            >
-              <BoxArrowRight className="me-2" />
-              Logout
-            </button>
+            {/* The button was "w-100 mx-2", i.e. 100% width PLUS 0.5rem of
+                margin on each side — 1rem wider than the dropdown, so it
+                overflowed the right edge. The padding now lives on this
+                wrapper instead, which insets the button evenly on both
+                sides and keeps it fully inside the card. */}
+            <div className="px-2 py-2">
+              <button
+                className="btn btn-danger w-100 rounded-3 fw-bold py-2"
+                onClick={handleLogout}
+              >
+                <BoxArrowRight className="me-2" />
+                Logout
+              </button>
+            </div>
 
           </div>
         </div>

@@ -12,6 +12,8 @@
 // utils/attendanceHistory.js. It exists purely to compute numbers from
 // what's already there.
 
+const { sessionWindow, sessionRatio } = require("./attendanceDuration");
+
 // One entry per (course, enrolled student) — the finest-grained shape,
 // since a student's course/subject/grade context (needed by Admin's
 // per-course Low Attendance list) only exists at this granularity.
@@ -31,11 +33,18 @@
 // @returns Array<{ studentId, studentName, studentEmail, courseId,
 //   attended, totalPossible, present, late, leftEarly, lastStatus,
 //   lastJoinedAt, attendancePct }>
-function buildPerStudentCourseStats({ sessions, attendanceRows, enrolledStudentsByCourse }) {
+function buildPerStudentCourseStats({ sessions, attendanceRows, enrolledStudentsByCourse, courseById = {} }) {
   const sessionCountByCourse = {};
   sessions.forEach((s) => {
     const cId = s.courseId.toString();
     sessionCountByCourse[cId] = (sessionCountByCourse[cId] || 0) + 1;
+  });
+
+  // Scheduled window per session, resolved once — attendancePct below is a
+  // proportion of time attended, so every row needs its session's duration.
+  const windowBySession = {};
+  sessions.forEach((s) => {
+    windowBySession[s._id.toString()] = sessionWindow(s, courseById[s.courseId.toString()] || null);
   });
 
   const statsByKey = new Map(); // `${courseId}_${studentId}` -> stat object
@@ -49,6 +58,8 @@ function buildPerStudentCourseStats({ sessions, attendanceRows, enrolledStudents
         studentEmail: studentInfo?.email || "",
         courseId,
         attended: 0,
+        // Sum of per-session time ratios; the numerator behind attendancePct.
+        attendedRatio: 0,
         totalPossible: totalForCourse,
         present: 0,
         late: 0,
@@ -70,6 +81,11 @@ function buildPerStudentCourseStats({ sessions, attendanceRows, enrolledStudents
     if (!stat) return; // enrollment no longer active — excluded from scope
 
     stat.attended += 1;
+    // How MUCH of that session they attended, 0..1 — a 2-minute appearance
+    // in a 60-minute class adds 0.033 here while still counting as one
+    // attended session above.
+    stat.attendedRatio += sessionRatio(row, windowBySession[row.sessionId.toString()]);
+
     if (row.status === "Present") stat.present += 1;
     else if (row.status === "Late") stat.late += 1;
     else if (row.status === "Left Early") stat.leftEarly += 1;
@@ -82,7 +98,10 @@ function buildPerStudentCourseStats({ sessions, attendanceRows, enrolledStudents
 
   return Array.from(statsByKey.values()).map((s) => ({
     ...s,
-    attendancePct: s.totalPossible > 0 ? Math.round((s.attended / s.totalPossible) * 100) : 0,
+    // Time-based: the mean fraction of each expected session actually
+    // attended. Was `attended / totalPossible`, which scored any appearance,
+    // however brief, as a whole class.
+    attendancePct: s.totalPossible > 0 ? Math.round((s.attendedRatio / s.totalPossible) * 100) : 0,
   }));
 }
 

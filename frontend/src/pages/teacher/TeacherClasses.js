@@ -390,13 +390,27 @@ function TeacherClasses() {
   const upcomingGroup = flat
     .filter((x) => !isSessionLive(x.session) && x.session.status === "Scheduled")
     .sort((a, b) => new Date(a.session.date) - new Date(b.session.date));
-  const completedGroup = flat
-    .filter(
-      (x) =>
-        !isSessionLive(x.session) &&
-        (x.session.status === "Completed" || x.session.status === "Cancelled")
-    )
-    .sort((a, b) => new Date(b.session.date) - new Date(a.session.date));
+  // A finished or cancelled class stays visible for exactly 2 days after
+  // its own date, then drops off this list automatically. Nothing is
+  // deleted — see the note in the backend cleanup — this is the display
+  // window, recomputed on every render so it ages out on its own.
+  const RETENTION_DAYS = 2;
+  const withinRetention = (session) => {
+    const sessionDate = new Date(session.date);
+    if (Number.isNaN(sessionDate.getTime())) return true; // never hide a malformed record
+    const ageMs = Date.now() - sessionDate.getTime();
+    return ageMs <= RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  };
+
+  const byNewestDate = (a, b) => new Date(b.session.date) - new Date(a.session.date);
+
+  const endedGroup = flat
+    .filter((x) => !isSessionLive(x.session) && x.session.status === "Completed" && withinRetention(x.session))
+    .sort(byNewestDate);
+
+  const cancelledGroup = flat
+    .filter((x) => !isSessionLive(x.session) && x.session.status === "Cancelled" && withinRetention(x.session))
+    .sort(byNewestDate);
 
   const openCount = courseSessions.filter((c) => c.meetingOpen).length;
 
@@ -730,13 +744,13 @@ function TeacherClasses() {
       <style>{CSS}</style>
       <div className="row g-0">
         {/* SIDEBAR */}
-        <div className="col-lg-2">
+        <div className="col-auto">
           <TeacherSidebar />
         </div>
 
         {/* Main Content */}
         <div className="col">
-          <TeacherTopNavbar title="My Classes" subtitle="Manage your classes" />
+          <TeacherTopNavbar title="My Classes" />
 
           <div className="container-fluid p-4" style={{ background: t.page, minHeight: "calc(100vh - 80px)" }}>
             {/* ---- Summary stats ---- */}
@@ -848,10 +862,19 @@ function TeacherClasses() {
                     </div>
                   )}
 
-                  {completedGroup.length > 0 && (
+                  {endedGroup.length > 0 && (
                     <div>
-                      <GroupHeader color={GREEN} soft="rgba(22,163,74,0.14)" title="Completed" count={completedGroup.length} />
-                      {completedGroup.map(({ session, course }) => (
+                      <GroupHeader color={GREEN} soft="rgba(22,163,74,0.14)" title="Ended" count={endedGroup.length} />
+                      {endedGroup.map(({ session, course }) => (
+                        <SessionRow key={session._id} session={session} course={course} />
+                      ))}
+                    </div>
+                  )}
+
+                  {cancelledGroup.length > 0 && (
+                    <div>
+                      <GroupHeader color={RED} soft="rgba(229,38,47,0.12)" title="Cancelled" count={cancelledGroup.length} />
+                      {cancelledGroup.map(({ session, course }) => (
                         <SessionRow key={session._id} session={session} course={course} />
                       ))}
                     </div>
@@ -867,7 +890,6 @@ function TeacherClasses() {
                 iconBg="rgba(255,146,4,0.14)"
                 iconColor={COLORS.primary}
                 title="Schedule class"
-                subtitle="Add a new session"
                 onClick={() => setShowForm(true)}
               />
               <QuickAction
@@ -875,7 +897,6 @@ function TeacherClasses() {
                 iconBg={darkMode ? "rgba(255,255,255,0.10)" : "rgba(0,24,69,0.08)"}
                 iconColor={darkMode ? "#fff" : COLORS.navy}
                 title="Create quiz"
-                subtitle="Build assessments"
                 onClick={() => navigate("/teacher-quizzes")}
               />
               <QuickAction
@@ -883,7 +904,6 @@ function TeacherClasses() {
                 iconBg="rgba(99,102,241,0.14)"
                 iconColor="#6366f1"
                 title="View students"
-                subtitle="Enrolled learners"
                 onClick={() => navigate("/teacher-students")}
               />
               <QuickAction
@@ -891,7 +911,6 @@ function TeacherClasses() {
                 iconBg="rgba(22,163,74,0.14)"
                 iconColor={GREEN}
                 title="View results"
-                subtitle="Quiz performance"
                 onClick={() => navigate("/teacher-results")}
               />
             </div>

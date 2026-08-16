@@ -58,9 +58,8 @@ router.get("/teacher/:teacherId", getMaterialsForTeacher);
 router.get(
   "/course/:courseId",
   attachUserIfPresent,
-  requireActiveCourseAccess((req) => {
-    const studentId = resolvedStudentId(req);
-    return studentId ? { studentId, courseId: req.params.courseId } : null;
+  requireActiveCourseAccess((req) => req.params.courseId, {
+    message: "Your monthly payment for this course has expired. Please renew your payment to access study materials.",
   }),
   getMaterialsForCourse
 );
@@ -68,29 +67,28 @@ router.get(
 // View / Download — gated. The resolver looks the material up first
 // (async) to find which course it belongs to, since the route only has
 // the material's own :id, not a courseId.
+const materialCourseId = async (req) => {
+  const material = await StudyMaterial.findById(req.params.id);
+  return material ? material.courseId : null;
+};
+
+const MATERIAL_EXPIRED =
+  "Your monthly payment for this course has expired. Please renew your payment to access study materials.";
+
 router.get(
   "/:id/view",
   attachUserIfPresent,
-  requireActiveCourseAccess(async (req) => {
-    const studentId = resolvedStudentId(req);
-    if (!studentId) return null;
-    const material = await StudyMaterial.findById(req.params.id);
-    return material ? { studentId, courseId: material.courseId } : null;
-  }),
+  requireActiveCourseAccess(materialCourseId, { message: MATERIAL_EXPIRED }),
   viewMaterial
 );
 
 router.get(
   "/:id/download",
   attachUserIfPresent,
-  requireActiveCourseAccess(async (req) => {
-    const studentId = resolvedStudentId(req);
-    if (!studentId) return null;
-    const material = await StudyMaterial.findById(req.params.id);
-    return material ? { studentId, courseId: material.courseId } : null;
-  }),
+  requireActiveCourseAccess(materialCourseId, { message: MATERIAL_EXPIRED }),
   downloadMaterial
 );
+
 
 // Admin: every material across every course. No frontend caller relied on
 // this being ungated (verified via grep across the frontend), so this is
@@ -99,8 +97,16 @@ router.get(
 // lenient attachUserIfPresent (Student/Teacher access unchanged).
 router.get("/", requireAuth, requireRole("admin"), getAllMaterials);
 
-// Generic by-id — kept after the more specific routes above.
-router.get("/:id", getMaterialById);
+// Generic by-id — kept after the more specific routes above. Gated by the
+// same per-course rule so an expired student cannot read a paid lesson's
+// details (title, description, file names) by calling this directly.
+// Teachers/admins pass straight through, as everywhere else.
+router.get(
+  "/:id",
+  attachUserIfPresent,
+  requireActiveCourseAccess(materialCourseId, { message: MATERIAL_EXPIRED }),
+  getMaterialById
+);
 
 router.put("/:id", requireTeacherOrAdmin, materialUpload.handleMaterialUpload(), updateStudyMaterial);
 router.delete("/:id", requireTeacherOrAdmin, deleteStudyMaterial);

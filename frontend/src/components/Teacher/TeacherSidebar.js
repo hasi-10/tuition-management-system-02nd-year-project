@@ -67,10 +67,10 @@ function TeacherSidebar() {
       items: [
         { key: "order-material", label: "Order Material", Icon: BoxSeam, activePath: "/order-material", onClick: () => navigate("/order-material") },
         { key: "material", label: "Delivery Tracking", Icon: Folder, activePath: "/teacher-material-tracking", onClick: () => navigate("/teacher-material-tracking") },
-        { key: "study-materials", label: "Study Materials", Icon: BookHalf, activePath: "/teacher-study-materials", onClick: () => navigate("/teacher-study-materials") },
+        { key: "study-materials", label: "Upload Tutes", Icon: BookHalf, activePath: "/teacher-study-materials", onClick: () => navigate("/teacher-study-materials") },
         { key: "payments", label: "Payments", Icon: CreditCard, activePath: "/teacher-payment", onClick: () => navigate("/teacher-payment") },
         { key: "results", label: "Quiz Results", Icon: GraphUp, activePath: "/teacher-results", onClick: () => navigate("/teacher-results") },
-        { key: "assessments", label: "Assessments", Icon: ClipboardDataFill, activePath: "/teacher-assessments", onClick: () => navigate("/teacher-assessments") },
+        { key: "assessments", label: "Results Management", Icon: ClipboardDataFill, activePath: "/teacher-assessments", onClick: () => navigate("/teacher-assessments") },
         { key: "requests", label: "Request Management", Icon: ChatSquareTextFill, activePath: "/teacher-requests", onClick: () => navigate("/teacher-requests") },
         { key: "profile", label: "My Details", Icon: PersonCircle, activePath: "/teacher-my-profile", onClick: () => navigate("/teacher-my-profile") },
         { key: "settings", label: "Settings", Icon: Gear, activePath: "/teacher-settings", onClick: () => navigate("/teacher-settings") },

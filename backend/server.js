@@ -1,13 +1,65 @@
-// This network's DNS resolver intermittently fails MongoDB Atlas's SRV
-// lookup (querySrv ENOTFOUND) when Node tries IPv6 first or hits a flaky
-// local resolver, even though the OS resolver and a plain IPv4 lookup
-// succeed every time. Pointing at public resolvers + forcing IPv4 first
-// fixes it durably regardless of how the process is launched (node,
-// nodemon, npm start/dev) instead of relying on a CLI flag being
-// remembered each time.
+// An Atlas mongodb+srv:// string makes the driver resolve an SRV record
+// before it can connect at all. Two DIFFERENT things have broken that here:
+//
+//   * the local resolver answering slowly/failing when Node tried IPv6 first
+//       -> querySrv ENOTFOUND
+//   * outbound DNS to public resolvers being blocked on this network
+//       -> querySrv ECONNREFUSED
+//
+// Unconditionally pinning DNS to 1.1.1.1/8.8.8.8 fixed the first and CAUSED
+// the second: on a managed network (this machine's resolver is a private
+// 10.x address) the system resolver is often the only one permitted to leave
+// the machine, so forcing traffic to public resolvers gets refused.
+//
+// So the resolver is now CHOSEN at boot rather than assumed: use the system
+// one when it can answer the lookup, and fall back to public resolvers only
+// when it genuinely cannot.
 const dns = require("node:dns/promises");
-dns.setServers(["1.1.1.1", "8.8.8.8"]);
+const { Resolver } = require("node:dns/promises");
+
+// Safe on any network, and what fixed the original IPv6-first failure.
 dns.setDefaultResultOrder("ipv4first");
+
+const FALLBACK_DNS = [
+  ["1.1.1.1", "8.8.8.8"],
+  ["8.8.8.8"],
+  ["9.9.9.9"],
+];
+
+// Derives the SRV name the driver will look up, without touching credentials.
+function srvNameFor(uri) {
+  if (!uri || !uri.startsWith("mongodb+srv://")) return null;
+  const host = (uri.split("@")[1] || "").split("/")[0].split("?")[0];
+  return host ? `_mongodb._tcp.${host}` : null;
+}
+
+async function selectWorkingResolver(uri) {
+  const srvName = srvNameFor(uri);
+  // A non-SRV (mongodb://) string needs no lookup — leave DNS untouched.
+  if (!srvName) return;
+
+  try {
+    await new Resolver().resolveSrv(srvName);
+    return; // System DNS works. Do not override it.
+  } catch (err) {
+    console.log(`[dns] System resolver could not resolve the Atlas SRV record (${err.code}). Trying public resolvers...`);
+  }
+
+  for (const servers of FALLBACK_DNS) {
+    try {
+      const probe = new Resolver();
+      probe.setServers(servers);
+      await probe.resolveSrv(srvName);
+      dns.setServers(servers);
+      console.log(`[dns] Using fallback resolver: ${servers.join(", ")}`);
+      return;
+    } catch (_) {
+      // Try the next one.
+    }
+  }
+
+  console.log("[dns] No resolver could answer the Atlas SRV lookup — this is a local network/DNS problem, not a configuration one.");
+}
 
 require("dotenv").config();
 
@@ -33,6 +85,7 @@ const recordingUploadRoutes = require("./routes/recordingUploadRoutes");
 const youtubeRoutes = require("./routes/youtube");
 const recordingsRoutes = require("./routes/recordingsRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
+const adminSettingsRoutes = require("./routes/adminSettings");
 const attendanceReportRoutes = require("./routes/attendanceReportRoutes");
 const attendanceRoutes = require("./routes/attendanceRoutes");
 const attendanceAnalyticsRoutes = require("./routes/attendanceAnalyticsRoutes");
@@ -87,6 +140,7 @@ app.use("/api/recordings", recordingUploadRoutes);
 app.use("/api/recordings", recordingsRoutes);
 app.use("/api/youtube", youtubeRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/admin/settings", adminSettingsRoutes);
 app.use("/api/attendance-reports", attendanceReportRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/attendance-analytics", attendanceAnalyticsRoutes);
@@ -113,15 +167,41 @@ app.use("/api/auth", authRoutes);
 
 
 
-mongoose
-  .connect(process.env.MONGODB_URI)
-  .then(() => {
+// A DNS/network blip at the exact moment the process boots used to kill the
+// connection permanently — it logged "DB Error" once and never tried again,
+// leaving the API up with no database until someone restarted it by hand.
+// Retried with backoff instead, after picking a resolver that actually works.
+const MAX_DB_ATTEMPTS = 5;
+
+async function connectToDatabase(attempt = 1) {
+  try {
+    if (!process.env.MONGODB_URI) {
+      console.log("DB Error: MONGODB_URI is not set — check backend/.env");
+      return;
+    }
+
+    await selectWorkingResolver(process.env.MONGODB_URI);
+    await mongoose.connect(process.env.MONGODB_URI);
+
     console.log("MongoDB Connected ✅");
     // Only start once actually connected, rather than relying on Mongoose's
     // command buffering — these run real queries right away at boot.
     startSessionScheduler();
-  })
-  .catch((err) => console.log("DB Error:", err));
+  } catch (err) {
+    console.log(`DB Error (attempt ${attempt}/${MAX_DB_ATTEMPTS}):`, err.message);
+
+    if (attempt >= MAX_DB_ATTEMPTS) {
+      console.log("Could not reach MongoDB Atlas. The API is running, but database routes will fail until the connection recovers.");
+      return;
+    }
+
+    const delayMs = Math.min(30000, 2000 * 2 ** (attempt - 1));
+    console.log(`Retrying in ${delayMs / 1000}s...`);
+    setTimeout(() => connectToDatabase(attempt + 1), delayMs);
+  }
+}
+
+connectToDatabase();
 
 
 

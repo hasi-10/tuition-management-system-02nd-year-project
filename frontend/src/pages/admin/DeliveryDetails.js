@@ -74,7 +74,7 @@ function DeliveryDetails() {
       <div className="container-fluid p-0" style={{ minHeight: "100vh", overflow: "hidden" }}>
         <div className="row g-0">
           <AdminSidebar />
-          <div className="col-lg-9 col-xl-10" style={{ background: t.page, minHeight: "100vh" }}>
+          <div className="col" style={{ background: t.page, minHeight: "100vh" }}>
             <AdminTopNavbar title="Delivery details" subtitle="View complete order information" />
             <div className="container-fluid p-4">
               <div className="text-center py-5 rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
@@ -147,7 +147,7 @@ function DeliveryDetails() {
       <div className="row g-0">
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, minHeight: "100vh" }}>
+        <div className="col" style={{ background: t.page, minHeight: "100vh" }}>
           <AdminTopNavbar title="Delivery details" subtitle="View complete order information" />
 
           <div className="container-fluid p-4">

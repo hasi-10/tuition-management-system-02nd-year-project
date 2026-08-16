@@ -11,6 +11,12 @@ const {
   grade,
   classType,
   profileImage,
+  // StudentProfile has always had an `address` field and MaterialRequest
+  // copies it into deliveryAddress when a printed copy is ordered — but it
+  // was never in this list, so it could never be saved. Every profile
+  // therefore had a blank address and every delivery record an empty
+  // Delivery Address. Accepting it here is what makes that column real.
+  address,
 } = req.body;
 
     // Check whether the profile already exists
@@ -23,6 +29,9 @@ const {
       profile.grade = grade;
       profile.classType = classType || null;
       profile.profileImage = profileImage;
+      // Only overwrite when the caller actually sent one, so a form that
+      // doesn't include the field can never blank an existing address.
+      if (address !== undefined) profile.address = address;
 
       await profile.save();
 
@@ -53,6 +62,7 @@ profile = new StudentProfile({
   grade,
   classType: classType || null,
   profileImage,
+  address: address || "",
 });
 
 await profile.save();
@@ -121,7 +131,67 @@ const getProfile = async (req, res) => {
   }
 };
 
+// =================================
+// UPDATE NOTIFICATION PREFERENCES — PUT /api/profile/notifications
+// Body: { email, preferences: { ...flags } }
+//
+// Deliberately separate from saveProfile: that handler destructures a fixed
+// list of profile fields and would silently drop anything else, and posting a
+// partial profile through it risks blanking real data. This touches ONLY the
+// notificationPreferences subdocument.
+// =================================
+// Kept in step with PREFERENCE_KEYS in utils/notificationPreferences.js —
+// only settings that actually control a notification are writable.
+const { PREFERENCE_KEYS: ALLOWED_PREFERENCES } = require("../utils/notificationPreferences");
+
+const updateNotificationPreferences = async (req, res) => {
+  try {
+    const { email, preferences } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ success: false, message: "email is required." });
+    }
+
+    // Whitelisted so an unexpected key in the request body can never write a
+    // stray field onto the profile. Anything absent keeps its current value.
+    const $set = {};
+    ALLOWED_PREFERENCES.forEach((key) => {
+      if (preferences && preferences[key] !== undefined) {
+        $set[`notificationPreferences.${key}`] = Boolean(preferences[key]);
+      }
+    });
+
+    // A targeted $set rather than doc.save() on purpose. save() revalidates
+    // the WHOLE document, and some existing StudentProfile records predate
+    // the required `userId` field — so saving them fails with a validation
+    // error that has nothing to do with notification settings. This updates
+    // only the preference paths and leaves every other field untouched.
+    const profile = await StudentProfile.findOneAndUpdate(
+      { email },
+      { $set },
+      { new: true }
+    );
+
+    if (!profile) {
+      return res.status(404).json({ success: false, message: "Student profile not found." });
+    }
+
+    res.json({
+      success: true,
+      message: "Notification settings saved successfully.",
+      data: profile.notificationPreferences,
+    });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({
+      success: false,
+      message: "Could not save your notification settings. Please try again.",
+    });
+  }
+};
+
 module.exports = {
+  updateNotificationPreferences,
   saveProfile,
   getProfile,
 };

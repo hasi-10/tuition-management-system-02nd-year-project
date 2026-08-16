@@ -132,7 +132,9 @@ function MyCourses() {
 
     setJoining(course.courseId || course._id);
     try {
-      const res = await axios.post(`http://localhost:5000/api/sessions/${live.sessionId}/join`, {
+      // Shared API instance so the JWT rides along: joining is now gated on
+      // an active payment for THIS course, identified from the token.
+      const res = await API.post(`/sessions/${live.sessionId}/join`, {
         studentId: localStorage.getItem("userId"),
       });
 

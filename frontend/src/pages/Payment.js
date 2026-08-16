@@ -30,7 +30,21 @@ import {
   ReceiptCutoff,
 } from "react-bootstrap-icons";
 
-const stripePromise = loadStripe(process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY);
+// loadStripe() fetches https://js.stripe.com/v3 over the network. If that
+// request fails — a dropped connection, DNS hiccup, offline laptop, an
+// ad-blocker — the promise REJECTS. It used to be created here with nothing
+// attached to it, so the rejection was unhandled and surfaced as an uncaught
+// runtime error ("Failed to load Stripe.js") that blanked the whole app behind
+// the dev error overlay, not just this page.
+//
+// Catching it turns that into a normal, recoverable state: the promise settles
+// as null, <Elements> accepts null, and the page shows the message below.
+// Nothing about a successful load changes — the same promise, key and Stripe
+// flow as before.
+const stripePromise = loadStripe(process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY).catch((err) => {
+  console.error("Stripe.js could not be loaded:", err?.message || err);
+  return null;
+});
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Tints/muted tones are derived from navy/primary via opacity, never a new hue.
@@ -1055,6 +1069,49 @@ function StepLabel({ number, text }) {
 // PaymentForm uses useStripe()/useElements(), which only work inside an
 // <Elements> provider — this wrapper is the actual page export.
 function Payment() {
+  // null = still loading, true/false = the outcome. Card payment is only
+  // possible once Stripe.js is actually on the page.
+  const [stripeReady, setStripeReady] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    stripePromise.then((stripe) => {
+      if (!cancelled) setStripeReady(Boolean(stripe));
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (stripeReady === false) {
+    return (
+      <div className="d-flex align-items-center justify-content-center" style={{ minHeight: "100vh", background: "#F8FAFC", padding: 24 }}>
+        <div className="rounded-4 p-4 text-center" style={{ background: "#FFFFFF", border: "1px solid rgba(0,24,69,0.10)", maxWidth: 460 }}>
+          <h5 className="fw-bold mb-2" style={{ color: "#001845" }}>Card payment is unavailable right now</h5>
+          <p className="mb-3" style={{ fontSize: 13.5, color: "rgba(0,24,69,0.65)" }}>
+            We couldn't reach Stripe to load the secure card form. This is usually a
+            temporary network problem. Please check your connection and try again —
+            or pay by bank deposit instead.
+          </p>
+          <div className="d-flex gap-2 justify-content-center flex-wrap">
+            <button
+              className="btn rounded-pill fw-bold px-4 border-0"
+              style={{ background: "#FF9204", color: "#FFFFFF", fontSize: 13 }}
+              onClick={() => window.location.reload()}
+            >
+              Try again
+            </button>
+            <button
+              className="btn rounded-pill fw-bold px-4"
+              style={{ background: "#F8FAFC", color: "#001845", border: "1px solid rgba(0,24,69,0.10)", fontSize: 13 }}
+              onClick={() => window.location.assign("/payment-options")}
+            >
+              Pay by bank deposit
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Elements stripe={stripePromise}>
       <PaymentForm />

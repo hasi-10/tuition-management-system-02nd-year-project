@@ -105,6 +105,25 @@ const materialRequestSchema = new mongoose.Schema(
       default: "",
     },
 
+    // Stage timestamps. deliveredDate already existed; approvedDate and
+    // dispatchedDate are added alongside it because the monthly delivery
+    // report needs an "Approved on" and "In transit on" column and there was
+    // nowhere else to read them from — updatedAt only ever holds the LAST
+    // transition, not each one.
+    //
+    // Both are optional and default to null, so no migration is needed and
+    // every existing request stays valid; they are simply blank on records
+    // that changed status before this existed, and fill in from now on.
+    approvedDate: {
+      type: Date,
+      default: null,
+    },
+
+    dispatchedDate: {
+      type: Date,
+      default: null,
+    },
+
     deliveredDate: {
       type: Date,
       default: null,

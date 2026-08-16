@@ -189,7 +189,7 @@ function AdminTeachers() {
         <AdminSidebar />
 
         <div
-          className="col-lg-9 col-xl-10"
+          className="col"
           style={{ background: t.page, height: "100vh", overflowY: "auto" }}
         >
           <AdminTopNavbar title="Manage teachers" subtitle="Manage all teacher accounts" />

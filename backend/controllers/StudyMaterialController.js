@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { resolveLocalFile, streamFileToResponse } = require("../utils/localFileStream");
 const mongoose = require("mongoose");
 
 const StudyMaterial = require("../models/StudyMaterial");
@@ -9,6 +10,7 @@ const ClassSession = require("../models/ClassSession");
 const Enrollment = require("../models/Enrollment/enrollment");
 const Notification = require("../models/Notification");
 const Teacher = require("../models/Teacher/teacher");
+const { filterStudentsByPreference } = require("../utils/notificationPreferences");
 // The one shared Google Drive service — the Student submission controller
 // imports these exact same functions. Neither controller knows anything
 // about Drive beyond this import.
@@ -148,20 +150,30 @@ const uploadStudyMaterial = async (req, res) => {
       hasPrintedVersion: wantsPrinted,
     });
 
-    // Notify every actively-enrolled student in this course.
+    // Notify every actively-enrolled student in this course who still wants
+    // study-material notifications. Filtered per student in ONE query — a
+    // student who opted out is simply absent from the recipient list, which
+    // never affects anyone else in the course.
     const enrollments = await Enrollment.find({ courseId, status: "Active" });
     if (enrollments.length) {
-      await Notification.insertMany(
-        enrollments.map((e) => ({
-          studentId: e.studentId,
-          recipientRole: "student",
-          type: "StudyMaterialUploaded",
-          title: "New Study Material Uploaded",
-          message: `"${lessonTitle}" was uploaded for ${course.subject} (${course.grade}).`,
-          courseId,
-          materialId: material._id,
-        }))
+      const recipients = await filterStudentsByPreference(
+        enrollments.map((e) => e.studentId),
+        "studyMaterialNotifications"
       );
+
+      if (recipients.length) {
+        await Notification.insertMany(
+          recipients.map((studentId) => ({
+            studentId,
+            recipientRole: "student",
+            type: "StudyMaterialUploaded",
+            title: "New Study Material Uploaded",
+            message: `"${lessonTitle}" was uploaded for ${course.subject} (${course.grade}).`,
+            courseId,
+            materialId: material._id,
+          }))
+        );
+      }
     }
 
     res.status(201).json({ success: true, message: "Study material uploaded successfully", data: material });
@@ -342,10 +354,27 @@ const updateStudyMaterial = async (req, res) => {
 // =================================
 const deleteStudyMaterial = async (req, res) => {
   try {
-    const material = await StudyMaterial.findByIdAndDelete(req.params.id);
+    // Look the record up BEFORE deleting so ownership can be checked.
+    //
+    // The route only requires the caller to be a teacher OR admin, which on
+    // its own would let any teacher delete any other teacher's material. An
+    // admin may delete anything; a teacher may only delete their own.
+    const material = await StudyMaterial.findById(req.params.id);
     if (!material) {
       return res.status(404).json({ success: false, message: "Study material could not be found." });
     }
+
+    if (req.user?.role === "teacher") {
+      const teacher = await Teacher.findOne({ userId: req.user.id });
+      if (!teacher || String(material.teacherId) !== String(teacher._id)) {
+        return res.status(403).json({
+          success: false,
+          message: "You can only delete study materials you uploaded.",
+        });
+      }
+    }
+
+    await StudyMaterial.deleteOne({ _id: material._id });
 
     if (material.storageProvider === "drive" && material.driveFileId) {
       await googleDriveService.deleteFile(material.driveFileId);
@@ -430,14 +459,18 @@ const resolveAndSendMaterialFile = async (req, res, { inline }) => {
     }
 
     // Legacy local-disk fallback.
-    const filePath = path.join(MATERIALS_DIR, path.basename(material.pdfUrl || ""));
-    if (!fs.existsSync(filePath)) {
+    //
+    // resolveLocalFile returns null for an empty/blank pdfUrl. A printed-only
+    // material stores "" here, which used to resolve to MATERIALS_DIR itself —
+    // existsSync said yes, and streaming a directory crashed the server.
+    const filePath = resolveLocalFile(MATERIALS_DIR, material.pdfUrl);
+    if (!filePath) {
       return res.status(404).json({ success: false, message: "Study material file is no longer available." });
     }
 
     res.setHeader("Content-Type", material.mimeType || "application/pdf");
     res.setHeader("Content-Disposition", contentDisposition);
-    fs.createReadStream(filePath).pipe(res);
+    streamFileToResponse(filePath, res);
   } catch (err) {
     console.log(err);
     res.status(500).json({ success: false, message: "Unable to download the study material. Please try again." });

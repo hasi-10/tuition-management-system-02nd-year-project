@@ -535,7 +535,7 @@ function AdminAttendanceManagement() {
 
     doc.setFontSize(10);
     doc.setFont(undefined, "normal");
-    doc.text("Attendance Management Report", 38, 23);
+    doc.text("Attendance Records Report", 38, 23);
     doc.text(`Generated: ${formatDateOnly(new Date())}`, 38, 29);
 
     autoTable(doc, {
@@ -568,7 +568,7 @@ function AdminAttendanceManagement() {
   const handleExportExcel = () => {
     const rows = [
       ["O'Guru Online"],
-      ["Attendance Management Report"],
+      ["Attendance Records Report"],
       [`Generated: ${formatDateOnly(new Date())}`],
       [],
       tableHead,
@@ -645,7 +645,7 @@ function AdminAttendanceManagement() {
       <AdminSidebar />
 
       <div className="flex-grow-1" style={{ background: COLORS.bg, minHeight: "100vh" }}>
-        <AdminTopNavbar title="Attendance Management" subtitle="View, filter, search and export attendance across all teachers" />
+        <AdminTopNavbar title="Attendance Records" subtitle="View, filter, search and export attendance across all teachers" />
 
         <div className="container-fluid p-4">
           {/* Filters */}

@@ -282,7 +282,7 @@ function AdminClassTimetable() {
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
 
-        <div className="col-lg-9 col-xl-10" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
+        <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title="Class timetable" subtitle="Every teacher's schedule, straight from Teacher Management" />
 
           <div className="container-fluid p-4">
@@ -424,7 +424,7 @@ function AdminClassTimetable() {
               // ========================= TEACHER GRID =========================
               <>
                 <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-                  <h5 className="fw-bold mb-0" style={{ color: t.text, fontSize: 17 }}>Teachers</h5>
+                  
                   <div className="d-flex align-items-center gap-2" style={{ border: `1px solid ${t.border}`, borderRadius: 10, padding: "8px 12px", background: t.surface }}>
                     <Search size={13} color={t.textFaint} />
                     <input

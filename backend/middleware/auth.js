@@ -75,4 +75,25 @@ function attachUserIfPresent(req, res, next) {
   next();
 }
 
-module.exports = { requireAuth, requireRole, requireSelf, attachUserIfPresent };
+// Forces a student's own id into a :studentId-style route param.
+//
+// Several student routes take the student's id in the URL and hand it
+// straight to the controller, so changing it read someone else's results,
+// attendance or marks — and made the payment gate check THAT student's
+// payment instead of the caller's. Rather than rejecting (which would break
+// the callers that still send no token, and teacher/admin lookups that
+// legitimately pass another student's id), this rewrites the param to the
+// authenticated student's own id whenever a student token is present.
+// Tampering becomes a no-op instead of an error.
+//
+// Pair with attachUserIfPresent so req.user is populated when a token exists.
+function pinStudentParam(paramName) {
+  return (req, res, next) => {
+    if (req.user?.role === "student" && req.params[paramName]) {
+      req.params[paramName] = req.user.id;
+    }
+    next();
+  };
+}
+
+module.exports = { requireAuth, requireRole, requireSelf, attachUserIfPresent, pinStudentParam };

@@ -1,6 +1,7 @@
 const Payment = require("../models/Payment");
 const Counter = require("../models/Counter");
 const Enrollment = require("../models/Enrollment/enrollment");
+const Teacher = require("../models/Teacher/teacher");
 const stripe = require("../config/stripe");
 const {
   getMonthEndExpiry,
@@ -61,30 +62,56 @@ const createPaymentIntent = async (req, res) => {
 // in one place. Idempotent: reuses an existing Active enrollment for the
 // same student/course instead of creating a duplicate.
 const createEnrollmentForPayment = async (payment) => {
+  // activeUntil follows the SAME month-end rule as payment.expiryDate.
+  //
+  // This used to be `activeFrom + 30 days`, which created a second,
+  // contradictory expiry: a payment for August approved on 30 August
+  // expired 31 August by the payment rule but 29 September by this one.
+  // Access is decided from the payment rule (paymentAccessService), so the
+  // 30-day value was both wrong and invisible — it silently fed
+  // Enrollment.status, which teacher/admin lists and the timetable read.
+  // There is now exactly one expiry rule in the system.
+  const expiry = getMonthEndExpiry(payment.paymentMonth, payment.paymentYear);
+
+  // Deliberately NOT filtered on status: "Active". A student renewing after
+  // their previous month lapsed has an Expired row for this course, and
+  // matching only Active ones created a SECOND enrollment for the same
+  // student/course every time someone came back after a gap. Matching on
+  // student+course means there is only ever one row per pair, reactivated
+  // as needed. Sorted so pre-existing duplicates resolve to the newest.
   let enrollment = await Enrollment.findOne({
     studentId: payment.studentId,
     courseId: payment.courseId,
-    status: "Active",
-  });
+  }).sort({ activeUntil: -1 });
 
   if (!enrollment) {
-    const activeFrom = new Date();
-
-    const activeUntil = new Date(activeFrom);
-    activeUntil.setDate(activeUntil.getDate() + 30);
-
     enrollment = new Enrollment({
       studentId: payment.studentId,
       courseId: payment.courseId,
       paymentId: payment._id,
-      activeFrom,
-      activeUntil,
+      activeFrom: new Date(),
+      activeUntil: expiry,
       status: "Active",
     });
 
     await enrollment.save();
+    return enrollment;
   }
 
+  // Renewal. Extend the window to the newly paid month — never shorten it,
+  // so settling an older month's bill cannot revoke access already paid for.
+  if (expiry && (!enrollment.activeUntil || expiry > enrollment.activeUntil)) {
+    enrollment.activeUntil = expiry;
+    enrollment.paymentId = payment._id;
+  }
+
+  // Reactivate if the row had been swept to Expired but the (possibly
+  // extended) window now reaches into the future.
+  if (enrollment.activeUntil && enrollment.activeUntil >= new Date()) {
+    enrollment.status = "Active";
+  }
+
+  await enrollment.save();
   return enrollment;
 };
 
@@ -271,6 +298,23 @@ const getAllPayments = async (req, res) => {
 // =================================
 const getPaymentsByTeacher = async (req, res) => {
   try {
+    // A teacher may only read their OWN payment records. Before this, the
+    // :teacherId in the URL was trusted blindly, so changing it returned
+    // another teacher's payments (and therefore their monthly documents).
+    // Resolved from the verified JWT, never from the URL.
+    //
+    // Admins are deliberately exempt so existing admin tooling is unchanged,
+    // and any other role falls through to the same 403.
+    if (!req.user || req.user.role !== "admin") {
+      const teacher = await Teacher.findOne({ userId: req.user?.id }, { _id: 1 }).lean();
+      if (!teacher || String(teacher._id) !== String(req.params.teacherId)) {
+        return res.status(403).json({
+          success: false,
+          message: "You can only view your own payment records.",
+        });
+      }
+    }
+
     const payments = await Payment.find({ teacherId: req.params.teacherId }).sort({
       createdAt: -1,
     });

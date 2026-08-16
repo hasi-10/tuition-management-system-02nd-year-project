@@ -58,7 +58,6 @@ import CreateCourse from "./pages/teacher/CreateCourse";
 
 
 import Settings from "./pages/Settings";
-import AdminClassAttendance from "./pages/admin/AdminClassAttendance";
 import AdminAttendanceDetails from "./pages/admin/AdminAttendanceDetails";
 import AdminAttendanceManagement from "./pages/admin/AdminAttendanceManagement";
 import AdminStudyMaterials from "./pages/admin/AdminStudyMaterials";
@@ -66,6 +65,8 @@ import StudyMaterialDetails from "./pages/admin/StudyMaterialDetails";
 import AdminDeliveryTracking from "./pages/admin/AdminDeliveryTracking";
 import DeliveryDetails from "./pages/admin/DeliveryDetails";
 import AdminReports from "./pages/admin/AdminReports";
+import AdminPaymentReports from "./pages/admin/AdminPaymentReports";
+import TeacherPaymentReports from "./pages/teacher/TeacherPaymentReports";
 import AdminSettings from "./pages/admin/AdminSettings";
 import AdminContactInfo from "./pages/admin/AdminContactInfo";
 import AdminMyProfile from "./pages/admin/AdminProfile";
@@ -152,6 +153,7 @@ function App() {
 
 
 <Route path="/teacher-payment" element={<TeacherPayment />} />
+<Route path="/teacher-payment-reports" element={<TeacherPaymentReports />} />
 
 
 
@@ -677,14 +679,6 @@ function App() {
   }
 />
 <Route
-  path="/admin-class-attendance"
-  element={
-    <ProtectedRoute allowedRoles={["admin"]}>
-      <AdminClassAttendance />
-    </ProtectedRoute>
-  }
-/>
-<Route
   path="/admin-attendance-details/:courseId"
   element={
     <ProtectedRoute allowedRoles={["admin"]}>
@@ -745,6 +739,14 @@ function App() {
   element={
     <ProtectedRoute allowedRoles={["admin"]}>
       <AdminReports />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/admin-payment-reports"
+  element={
+    <ProtectedRoute allowedRoles={["admin"]}>
+      <AdminPaymentReports />
     </ProtectedRoute>
   }
 />
