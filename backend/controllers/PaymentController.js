@@ -3,6 +3,7 @@ const Counter = require("../models/Counter");
 const Enrollment = require("../models/Enrollment/enrollment");
 const Teacher = require("../models/Teacher/teacher");
 const stripe = require("../config/stripe");
+const driveStorage = require("../utils/driveStorage");
 const {
   getMonthEndExpiry,
   getStudentPaymentStatus,
@@ -241,9 +242,40 @@ const uploadPaymentSlip = async (req, res) => {
       });
     }
 
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "No slip file uploaded" });
+    }
+
+    // Phase 2: the slip goes to Google Drive rather than backend/uploads/.
+    // Uploaded and VERIFIED before MongoDB is touched, so a Drive failure
+    // leaves the payment record exactly as it was instead of pointing at a
+    // file that does not exist.
+    let stored;
+    try {
+      stored = await driveStorage.storeFile({
+        buffer: req.file.buffer,
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        folder: "paymentSlips",
+        ownerId: payment.studentId,
+        recordId: payment._id,
+        kind: "payment-slip",
+      });
+    } catch (driveErr) {
+      console.log("[payment/upload-slip] Drive upload failed:", driveErr.message);
+      return res.status(502).json({
+        success: false,
+        message: "Unable to upload the bank slip to Google Drive. Please try again.",
+      });
+    }
+
     payment.bankName = req.body.bankName;
     payment.accountNumber = req.body.accountNumber;
-    payment.slipImage = req.file.filename;
+    // Both are written: slipFile is what the resolver reads, and slipImage
+    // stays populated for every legacy reader (and for the viewer's PDF
+    // detection, which keys off the extension).
+    payment.slipFile = stored.meta;
+    payment.slipImage = stored.fileName;
 
     await payment.save();
 

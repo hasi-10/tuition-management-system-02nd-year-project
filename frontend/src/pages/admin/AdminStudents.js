@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import API from "../../services/api";
 
 import {
@@ -24,6 +25,7 @@ import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 import { formatGradeLabel } from "../../utils/classLevels";
 import { getPaymentStatusBadge, formatStatusDate, PAYMENT_STATUSES } from "../../utils/paymentStatus";
+import { studentPhotoUrl } from "../../utils/fileUrls";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Orange is reserved for the single headline stat (Total students) and
@@ -42,7 +44,12 @@ function AdminStudents() {
   const [darkMode, setDarkMode] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedGrade, setSelectedGrade] = useState("All Grades");
-  const [selectedPaymentStatus, setSelectedPaymentStatus] = useState("All");
+  // Honours a filter passed in from the Dashboard's Active / Expired /
+  // Pending cards, so clicking one arrives with that filter already applied.
+  const location = useLocation();
+  const [selectedPaymentStatus, setSelectedPaymentStatus] = useState(
+    location.state?.paymentStatus || "All"
+  );
   const [students, setStudents] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -356,9 +363,9 @@ function AdminStudents() {
                       <>
                         {/* ---- Profile header ---- */}
                         <div className="text-center mb-4">
-                          {selectedStudent.profileImage ? (
+                          {studentPhotoUrl(selectedStudent) ? (
                             <img
-                              src={`http://localhost:5000/uploads/${selectedStudent.profileImage}`}
+                              src={studentPhotoUrl(selectedStudent)}
                               alt={selectedStudent.fullName}
                               className="rounded-circle mb-3"
                               style={{ width: "104px", height: "104px", objectFit: "cover", border: `3px solid ${COLORS.primary}` }}

@@ -64,6 +64,17 @@ const cameFromQuizMetaModal = Boolean(location.state?.title);
   setQuestions(updatedQuestions);
 };
 const handleSaveQuiz = async () => {
+  // A quiz needs a class: students find quizzes by teacher + subject + grade
+  // + class type, so saving one with an empty grade creates a record no
+  // student can ever see. This page takes the class from router state, so it
+  // is only ever missing when the page was reached without going through the
+  // Create quiz popup.
+  if (!selectedGrade || !teacherId) {
+    alert("This quiz has no class attached. Please start again from Quiz Management so the class can be selected.");
+    navigate("/teacher-quizzes", { state: { openCreate: true } });
+    return;
+  }
+
   try {
 
 

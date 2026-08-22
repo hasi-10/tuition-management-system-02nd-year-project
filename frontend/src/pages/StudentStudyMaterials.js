@@ -153,10 +153,24 @@ function StudentStudyMaterials() {
         courses.map(async (c) => {
           try {
             const res = await API.get(`/study-materials/course/${c._id}`, {
-              params: { studentId },
+              // withFile drops printed-copy-ONLY entries server-side, so they
+              // are never sent to this page at all. The client-side filter
+              // below is kept as a second line of defence for any cached or
+              // older response.
+              params: { studentId, withFile: true },
               skipPaymentRedirect: true,
             });
-            return [c._id, res.data?.data || []];
+            // Printed-copy-only entries are excluded here. Those are created
+            // on Order Material to be ordered as a hard copy — they carry no
+            // lesson file at all (no pdfUrl, no driveFileId), so listing them
+            // under "My Class Tutes" gave the student nothing to open and a
+            // "Submit Your Answer" action with no paper to answer.
+            //
+            // A real lesson that ALSO offers a printed copy still has its
+            // file, so it keeps appearing here as normal — this filters on
+            // "has a file", not on hasPrintedVersion.
+            const withFiles = (res.data?.data || []).filter((m) => m.pdfUrl || m.driveFileId);
+            return [c._id, withFiles];
           } catch (err) {
             blocked[c._id] =
               err.response?.status === 403

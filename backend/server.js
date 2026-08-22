@@ -122,6 +122,12 @@ app.use(express.json());
 app.use("/uploads", express.static("uploads"));
 
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
+// Provider-agnostic file serving (Google Drive / local). Additive — the static
+// /uploads mounts above are untouched and still serve every existing file
+// exactly as before.
+app.use("/api/files", require("./routes/fileRoutes"));
+
 app.use("/api/contact", contactRoutes);
 app.use("/api/contact-info", contactInfoRoutes);
 app.use("/api/profile", studentProfileRoutes);

@@ -248,7 +248,7 @@ onClick={() => navigate("/allteachers")}
 
 <StudentProfileDropdown
   fullName={formData.fullName}
-  profileImage={formData.profileImage}
+  person={formData}
 />
   </div>
 </div>

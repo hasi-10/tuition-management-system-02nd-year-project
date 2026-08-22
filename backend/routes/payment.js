@@ -1,9 +1,9 @@
 const express = require("express");
-const multer = require("multer");
 
 const router = express.Router();
 
 const { requireAuth, requireRole } = require("../middleware/auth");
+const { singleFileUpload } = require("../middleware/driveUpload");
 
 const {
   createPaymentIntent,
@@ -20,17 +20,18 @@ const {
   getStudentCourseStatuses,
 } = require("../controllers/PaymentController");
 
-// Multer Storage
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, "uploads/");
-  },
-  filename: (req, file, cb) => {
-    cb(null, Date.now() + "-" + file.originalname);
-  },
+// Bank deposit slips now go to Google Drive (Phase 2), so the bytes are held
+// in memory and handed to the Drive service — nothing new is written to
+// backend/uploads/. Accepts the same kinds of file the old diskStorage did:
+// stored slips in this system are a mix of images and PDFs.
+//
+// The previous multer.diskStorage block is gone rather than left unused; every
+// other route that still writes locally keeps its own middleware.
+const uploadSlip = singleFileUpload({
+  field: "slip",
+  allow: ["image", "pdf"],
+  maxSize: 10 * 1024 * 1024,
 });
-
-const upload = multer({ storage });
 
 // Create a Stripe PaymentIntent for Credit/Debit Card payments
 router.post("/create-payment-intent", createPaymentIntent);
@@ -39,11 +40,7 @@ router.post("/create-payment-intent", createPaymentIntent);
 router.post("/", savePayment);
 
 // Upload bank payment slip
-router.post(
-  "/upload-slip",
- upload.single("slip"),
-  uploadPaymentSlip
-);
+router.post("/upload-slip", uploadSlip, uploadPaymentSlip);
 
 // =========================
 // ADMIN ROUTES

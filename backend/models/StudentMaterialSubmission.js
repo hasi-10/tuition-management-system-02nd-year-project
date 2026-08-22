@@ -75,6 +75,8 @@ const studentMaterialSubmissionSchema = new mongoose.Schema(
 
     storageProvider: {
       type: String,
+      // Only these two exist. "local" = backend/uploads/ (being migrated away),
+      // "drive" = Google Drive, the target for every uploaded file.
       enum: ["local", "drive"],
       default: "local",
     },
@@ -98,6 +100,16 @@ const studentMaterialSubmissionSchema = new mongoose.Schema(
     },
 
     originalFileName: {
+      type: String,
+      default: "",
+    },
+
+    // The name the file had in backend/uploads/ before Phase 6 moved it to
+    // Drive. Recorded because fileUrl doubles as the storage pointer and is
+    // repointed at the Drive id on migration (exactly as a fresh Drive upload
+    // leaves it) — this keeps the untouched local backup findable. Empty for
+    // records that were never local.
+    localFileName: {
       type: String,
       default: "",
     },

@@ -214,6 +214,9 @@ function AdminDashboard() {
       icon: PersonCheckFill,
       color: "#10b981",
       path: "/adminstudents",
+      // Preselects the matching filter on Manage Students, so each card lands
+      // on the students it actually counted rather than the whole list.
+      state: { paymentStatus: "Active" },
     },
     {
       label: "Expired payments",
@@ -222,6 +225,7 @@ function AdminDashboard() {
       icon: PersonXFill,
       color: "#ef4444",
       path: "/adminstudents",
+      state: { paymentStatus: "Expired" },
     },
     {
       label: "Pending payment approvals",
@@ -229,14 +233,17 @@ function AdminDashboard() {
       trend: "Awaiting review",
       icon: HourglassSplit,
       color: "#f59e0b",
-      path: "/adminpayments",
+      // Now Manage Students with the Pending Verification filter applied,
+      // rather than the Payments list, so it matches the other two cards.
+      path: "/adminstudents",
+      state: { paymentStatus: "Pending Verification" },
     },
   ];
 
   const quickActions = [
     { label: "Add teacher", icon: PersonPlusFill, primary: true, path: "/admin-add-teacher" },
     { label: "Verify payments", icon: CreditCard, path: "/adminpayments" },
-    { label: "Generate report", icon: FileEarmarkBarGraphFill, path: "/admin-reports" },
+    { label: "Generate report", icon: FileEarmarkBarGraphFill, path: "/admin-payment-reports" },
   ];
 
   return (
@@ -264,7 +271,7 @@ function AdminDashboard() {
                 <div className="col-md-6 col-xl-3" key={i}>
                   <div
                     role="button"
-                    onClick={() => navigate(card.path)}
+                    onClick={() => navigate(card.path, card.state ? { state: card.state } : undefined)}
                     className="rounded-4 h-100 p-4"
                     style={{
                       background: card.highlight ? COLORS.primary : t.surface,
@@ -403,7 +410,7 @@ function AdminDashboard() {
                     </h6>
                     <button
                       className="btn btn-sm rounded-pill fw-bold border-0 d-flex align-items-center gap-1"
-                      onClick={() => navigate("/admin-reports")}
+                      onClick={() => navigate("/admin-payment-reports")}
                       style={{ fontSize: "12px", color: COLORS.primary, background: "transparent" }}
                     >
                       View all

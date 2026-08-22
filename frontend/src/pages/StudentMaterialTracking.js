@@ -11,7 +11,9 @@ import {
   Hash,
   Calendar3,
   UpcScan,
+  Search,
 } from "react-bootstrap-icons";
+import { formatClassLabel } from "../utils/classLevels";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Orange is reserved for the single headline stat (In transit) and the
@@ -57,6 +59,9 @@ function StudentMaterialTracking() {
   const [student] = useState({ fullName: "", profileImage: "" });
   const [orders, setOrders] = useState([]);
   const [statusTab, setStatusTab] = useState("All");
+  const [search, setSearch] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState("All");
+  const [gradeFilter, setGradeFilter] = useState("All");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -99,7 +104,27 @@ function StudentMaterialTracking() {
   const statusTone = (status) => STEPS.find((s) => s.key === displayStatus(status)) || STEPS[0];
 
   const STATUS_TABS = ["All", ...STEPS.map((s) => s.key), "Rejected"];
-  const filteredOrders = orders.filter((o) => statusTab === "All" || displayStatus(o.status) === statusTab);
+
+  // Only the values that actually occur in this student's own requests, so a
+  // dropdown can never offer something that yields nothing.
+  const subjectOptions = [...new Set(orders.map((o) => o.subject).filter(Boolean))].sort();
+  const gradeOptions = [
+    ...new Set(orders.map((o) => formatClassLabel(o.grade, o.classType)).filter(Boolean)),
+  ].sort();
+
+  const q = search.trim().toLowerCase();
+  const filteredOrders = orders.filter((o) => {
+    const matchesStatus = statusTab === "All" || displayStatus(o.status) === statusTab;
+    const matchesSearch =
+      q === "" ||
+      (o.lessonTitle || "").toLowerCase().includes(q) ||
+      (o.trackingNumber || "").toLowerCase().includes(q);
+    const matchesSubject = subjectFilter === "All" || (o.subject || "") === subjectFilter;
+    const matchesGrade =
+      gradeFilter === "All" || formatClassLabel(o.grade, o.classType) === gradeFilter;
+    // Every filter is ANDed, so they combine.
+    return matchesStatus && matchesSearch && matchesSubject && matchesGrade;
+  });
 
   const statCards = [
     { label: "Pending", value: orders.filter((o) => o.status === "Pending").length, icon: HourglassSplit, color: "#f59e0b" },
@@ -152,6 +177,64 @@ function StudentMaterialTracking() {
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* ================= FILTERS =================
+              Search + subject + grade, combined with the status tabs below.
+              All three read the fields already stored on each request, so no
+              extra request and no second dataset. */}
+          <div className="d-flex flex-wrap gap-2 mb-3 align-items-center">
+            <div className="position-relative flex-grow-1" style={{ minWidth: 240, maxWidth: 380 }}>
+              <Search
+                className="position-absolute"
+                size={14}
+                style={{ top: "50%", left: 16, transform: "translateY(-50%)", color: t.textMuted }}
+              />
+              <input
+                type="text"
+                className="form-control rounded-pill ps-5 py-2"
+                placeholder="Search material or tracking number…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{ background: t.surface, border: `1px solid ${t.border}`, color: t.text, fontSize: 13 }}
+              />
+            </div>
+
+            <select
+              className="form-select rounded-pill py-2"
+              style={{ background: t.surface, border: `1px solid ${t.border}`, color: t.text, fontSize: 13, minWidth: 160, maxWidth: 200 }}
+              value={subjectFilter}
+              onChange={(e) => setSubjectFilter(e.target.value)}
+              aria-label="Filter by subject"
+            >
+              <option value="All">All subjects</option>
+              {subjectOptions.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+
+            <select
+              className="form-select rounded-pill py-2"
+              style={{ background: t.surface, border: `1px solid ${t.border}`, color: t.text, fontSize: 13, minWidth: 175, maxWidth: 220 }}
+              value={gradeFilter}
+              onChange={(e) => setGradeFilter(e.target.value)}
+              aria-label="Filter by grade or batch"
+            >
+              <option value="All">All grades / batches</option>
+              {gradeOptions.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+
+            {(search.trim() !== "" || subjectFilter !== "All" || gradeFilter !== "All") && (
+              <button
+                className="btn btn-sm rounded-pill fw-bold border-0"
+                style={{ fontSize: 12, padding: "8px 16px", ...ghostBtn }}
+                onClick={() => { setSearch(""); setSubjectFilter("All"); setGradeFilter("All"); }}
+              >
+                Clear
+              </button>
+            )}
           </div>
 
           {/* ================= STATUS FILTER TABS ================= */}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
+import API from "../../services/api";
 import {
   PersonBadge,
   MortarboardFill,
@@ -20,6 +21,7 @@ import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
 import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
 import GradeFilterSelect from "../../components/GradeFilterSelect";
 import { formatGradeLabel } from "../../utils/classLevels";
+import { teacherPhotoUrl } from "../../utils/fileUrls";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Orange is reserved for the active tab, "Save changes" and "Add new
@@ -97,6 +99,10 @@ function TeacherMyProfile() {
       setTeacherId(res.data._id);
 
       setTeacherData({
+        // Carried so the avatar can be resolved by RECORD — a photo on Google
+        // Drive has no local file behind its filename.
+        _id: res.data?._id || "",
+        profileImageFile: res.data?.profileImageFile || null,
         fullName: res.data?.name || "",
         email: res.data?.email || "",
         phone: res.data?.phone || "",
@@ -198,10 +204,11 @@ function TeacherMyProfile() {
       const formData = new FormData();
       formData.append("profileImage", file);
 
-      const uploadRes = await axios.post(
-        "http://localhost:5000/api/teachers/upload",
-        formData
-      );
+      // Goes through the shared API instance, not bare axios: the upload route
+      // now requires a JWT (it writes the Drive metadata onto this teacher's
+      // record), and only this instance attaches one. It also drops the
+      // hardcoded localhost, which resolved to the VIEWER's machine.
+      const uploadRes = await API.post("/teachers/upload", formData);
 
       const imageFilename = uploadRes.data.image;
 
@@ -356,9 +363,9 @@ function TeacherMyProfile() {
                   className="position-relative mx-auto mb-3"
                   style={{ width: "72px", height: "72px" }}
                 >
-                  {teacherData.profileImage ? (
+                  {teacherPhotoUrl(teacherData) ? (
                     <img
-                      src={`http://localhost:5000/uploads/${teacherData.profileImage}`}
+                      src={teacherPhotoUrl(teacherData)}
                       alt="Profile"
                       className="rounded-circle"
                       style={{ width: "72px", height: "72px", objectFit: "cover" }}

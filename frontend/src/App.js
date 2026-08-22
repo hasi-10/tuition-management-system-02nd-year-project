@@ -64,11 +64,10 @@ import AdminStudyMaterials from "./pages/admin/AdminStudyMaterials";
 import StudyMaterialDetails from "./pages/admin/StudyMaterialDetails";
 import AdminDeliveryTracking from "./pages/admin/AdminDeliveryTracking";
 import DeliveryDetails from "./pages/admin/DeliveryDetails";
-import AdminReports from "./pages/admin/AdminReports";
 import AdminPaymentReports from "./pages/admin/AdminPaymentReports";
 import TeacherPaymentReports from "./pages/teacher/TeacherPaymentReports";
 import AdminSettings from "./pages/admin/AdminSettings";
-import AdminContactInfo from "./pages/admin/AdminContactInfo";
+import AdminMessages from "./pages/admin/AdminMessages";
 import AdminMyProfile from "./pages/admin/AdminProfile";
 
 
@@ -91,6 +90,8 @@ import AdminCreateQuiz from "./pages/admin/AdminCreateQuiz";
 import AdminAddTeacher from "./pages/admin/AdminAddTeacher";
 import AdminOnlineClasses from "./pages/admin/AdminOnlineClasses";
 import AdminUploadRecording from "./pages/admin/AdminUploadRecording";
+import AdminClassRecordings from "./pages/admin/AdminClassRecordings";
+import AdminRecordingRecords from "./pages/admin/AdminRecordingRecords";
 import AdminClassTimetable from "./pages/admin/AdminClassTimetable";
 import TeacherStudent from "./pages/teacher/TeacherStudent";
 
@@ -663,6 +664,22 @@ function App() {
   }
 />
 <Route
+  path="/admin-recording-records"
+  element={
+    <ProtectedRoute allowedRoles={["admin"]}>
+      <AdminRecordingRecords />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/admin-class-recordings"
+  element={
+    <ProtectedRoute allowedRoles={["admin"]}>
+      <AdminClassRecordings />
+    </ProtectedRoute>
+  }
+/>
+<Route
   path="/admin-upload-recording"
   element={
     <ProtectedRoute allowedRoles={["admin"]}>
@@ -734,14 +751,10 @@ function App() {
     </ProtectedRoute>
   }
 />
-<Route
-  path="/admin-reports"
-  element={
-    <ProtectedRoute allowedRoles={["admin"]}>
-      <AdminReports />
-    </ProtectedRoute>
-  }
-/>
+{/* /admin-reports and its page were removed. It rendered hardcoded
+    student-growth and attendance charts and a fake report list, with no
+    payment filtering. "Payment Reports" now goes to /admin-payment-reports,
+    which generates real per-teacher and institute-wide reports. */}
 <Route
   path="/admin-payment-reports"
   element={
@@ -766,11 +779,16 @@ function App() {
     </ProtectedRoute>
   }
 />
+{/* /admin-contact-info and its page were removed. The public Home page
+    still reads its contact details from GET /api/contact-info, which is
+    untouched — there is simply no admin screen for editing them now. */}
+
+{/* Messages received from the Home page Contact Us form (read only). */}
 <Route
-  path="/admin-contact-info"
+  path="/admin-messages"
   element={
     <ProtectedRoute allowedRoles={["admin"]}>
-      <AdminContactInfo />
+      <AdminMessages />
     </ProtectedRoute>
   }
 />

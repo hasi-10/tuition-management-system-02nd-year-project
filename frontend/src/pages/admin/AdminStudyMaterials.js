@@ -93,6 +93,8 @@ function AdminStudyMaterials() {
   const [lessonTitle, setLessonTitle] = useState("");
   const [description, setDescription] = useState("");
   const [hasPrintedVersion, setHasPrintedVersion] = useState(false);
+  // Printed-copy price. Sent only when a printed version is offered.
+  const [price, setPrice] = useState("");
   const [file, setFile] = useState(null);
   const [coverImage, setCoverImage] = useState(null);
   const [dragOver, setDragOver] = useState(false);
@@ -144,6 +146,7 @@ function AdminStudyMaterials() {
     setLessonTitle("");
     setDescription("");
     setHasPrintedVersion(false);
+    setPrice("");
     setFile(null);
     setCoverImage(null);
     setFormError("");
@@ -158,6 +161,7 @@ function AdminStudyMaterials() {
     setLessonTitle(material.lessonTitle || "");
     setDescription(material.description || "");
     setHasPrintedVersion(!!material.hasPrintedVersion);
+    setPrice(material.price != null ? String(material.price) : "");
     setFile(null);
     setCoverImage(null);
     setFormError("");
@@ -199,6 +203,7 @@ function AdminStudyMaterials() {
     form.append("lessonTitle", lessonTitle);
     form.append("description", description);
     form.append("hasPrintedVersion", hasPrintedVersion);
+    if (hasPrintedVersion && price !== "") form.append("price", price);
     if (file) form.append("pdf", file);
     if (coverImage) form.append("coverImage", coverImage);
     if (!editingId) {
@@ -508,6 +513,28 @@ function AdminStudyMaterials() {
                       ))}
                     </div>
                   </div>
+
+                  {/* Price for the printed copy. The form could already mark a
+                      material as printed but had no way to say what it costs,
+                      so an admin-created printed material was offered to
+                      students with no price at all. Only relevant when a
+                      printed version is actually offered. */}
+                  {hasPrintedVersion && (
+                    <div className="col-md-6">
+                      <label className="fw-bold d-block mb-2" style={{ fontSize: 12.5, color: t.text }}>
+                        Printed copy price <span style={{ fontWeight: 400, color: t.textMuted }}>— Rs.</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        className="form-control"
+                        value={price}
+                        onChange={(e) => setPrice(e.target.value)}
+                        placeholder="e.g. 1500"
+                        style={{ background: t.surfaceSoft, color: t.text, border: `1px solid ${t.borderStrong}`, fontSize: 13 }}
+                      />
+                    </div>
+                  )}
 
                   <div className="col-md-6">
                     <label className="fw-bold d-block mb-2" style={{ fontSize: 12.5, color: t.text }}>

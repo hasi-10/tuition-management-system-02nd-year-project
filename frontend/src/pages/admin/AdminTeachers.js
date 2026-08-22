@@ -24,6 +24,7 @@ import AdminEditTeacherModal from "../../components/admin/AdminEditTeacherModal"
 import { getALBatchLabels, isALBatch, batchYearOf, formatGradeLabel } from "../../utils/classLevels";
 
 import maleTeacher from "../../assets/maleTeacher.png";
+import { teacherPhotoUrl } from "../../utils/fileUrls";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Orange is reserved for the single headline stat (Total teachers) and
@@ -298,11 +299,7 @@ function AdminTeachers() {
                         {/* Header with avatar and name */}
                         <div className="d-flex align-items-start gap-3 mb-3">
                           <img
-                            src={
-                              teacher.profileImage
-                                ? `http://localhost:5000/uploads/${teacher.profileImage}`
-                                : maleTeacher
-                            }
+                            src={teacherPhotoUrl(teacher) || maleTeacher}
                             alt={teacher.name}
                             className="rounded-circle"
                             width="52"
@@ -461,11 +458,7 @@ function AdminTeachers() {
               {/* ---- Profile header ---- */}
               <div className="text-center mb-4">
                 <img
-                  src={
-                    viewingTeacher.profileImage
-                      ? `http://localhost:5000/uploads/${viewingTeacher.profileImage}`
-                      : maleTeacher
-                  }
+                  src={teacherPhotoUrl(viewingTeacher) || maleTeacher}
                   alt={viewingTeacher.name}
                   className="rounded-circle mb-3"
                   width="96"

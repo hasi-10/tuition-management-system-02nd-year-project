@@ -18,6 +18,7 @@ import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 
 import maleTeacher from "../../assets/maleTeacher.png";
+import { teacherPhotoUrl } from "../../utils/fileUrls";
 
 function AdminTeacherProfile() {
 
@@ -83,11 +84,7 @@ function AdminTeacherProfile() {
             >
               <div className="card-body text-center py-5">
                 <img
-                  src={
-                    teacher.profileImage
-                      ? `http://localhost:5000/uploads/${teacher.profileImage}`
-                      : maleTeacher
-                  }
+                  src={teacherPhotoUrl(teacher) || maleTeacher}
                   alt={teacher.name}
                   className="rounded-circle shadow"
                   width="160"

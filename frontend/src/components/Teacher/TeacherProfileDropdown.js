@@ -10,11 +10,18 @@ import {
 
 import profile from "../../assets/profile.png";
 import TeacherAccountModal from "./TeacherAccountModal";
+import { teacherPhotoUrl } from "../../utils/fileUrls";
 
 function TeacherProfileDropdown({
   fullName = "Teacher",
   profileImage = "",
+  // The whole teacher record, when the caller has it. Preferred over the bare
+  // filename: a photo on Google Drive has no local file behind its name, so
+  // only the record can identify it for the backend resolver. `profileImage`
+  // is still accepted for callers that hold nothing else.
+  person = null,
 }) {
+  const avatar = teacherPhotoUrl(person || profileImage);
   const [showDropdown, setShowDropdown] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
 
@@ -65,9 +72,7 @@ function TeacherProfileDropdown({
       >
 <img
   src={
-    profileImage
-      ? `http://localhost:5000/uploads/${profileImage}`
-      : profile
+    avatar || profile
   }
           alt="profile"
           className="rounded-circle"

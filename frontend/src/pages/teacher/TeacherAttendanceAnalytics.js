@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import jsPDF from "jspdf";
+import pdfSafe, { pdfSafeRows } from "../../utils/pdfText";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
 import {
@@ -40,8 +41,11 @@ const AT_RISK_THRESHOLD = 75;
 // just labels each row, it doesn't re-filter anything.
 const riskStatusFor = (pct) =>
   pct < AT_RISK_THRESHOLD
-    ? { label: "🔴 At Risk", className: "badge bg-danger" }
-    : { label: "🟢 Good", className: "badge bg-success" };
+    // No emoji here: this label goes into the exported PDF, and jsPDF's
+    // standard fonts cannot encode emoji — they came out as "Ø=Ý4" on every
+    // at-risk row. The badge's red/green colour already carries the meaning.
+    ? { label: "At Risk", className: "badge bg-danger" }
+    : { label: "Good", className: "badge bg-success" };
 
 const COLORS = {
   navy: "#001845",
@@ -262,8 +266,8 @@ function TeacherAttendanceAnalytics() {
     doc.setFontSize(10);
     doc.setFont(undefined, "normal");
     doc.text("Teacher Attendance Analytics Report", 38, 23);
-    doc.text(`Teacher: ${teacherName || "-"}`, 38, 29);
-    doc.text(`Filters: ${filterSummaryLine}`, 38, 35);
+    doc.text(pdfSafe(`Teacher: ${teacherName || "-"}`), 38, 29);
+    doc.text(pdfSafe(`Filters: ${filterSummaryLine}`), 38, 35);
     doc.text(`Generated: ${formatExportDate(new Date())}`, 38, 41);
 
     doc.setFontSize(11);
@@ -292,7 +296,7 @@ function TeacherAttendanceAnalytics() {
     autoTable(doc, {
       startY: nextY + 4,
       head: [["Student Name", "Attendance %", "Present", "Late", "Left Early"]],
-      body: topStudents.map((s) => [s.studentName, `${s.attendancePct}%`, s.present, s.late, s.leftEarly]),
+      body: pdfSafeRows(topStudents.map((s) => [s.studentName, `${s.attendancePct}%`, s.present, s.late, s.leftEarly])),
       headStyles: { fillColor: [0, 24, 69] },
       styles: { fontSize: 9 },
     });
@@ -304,7 +308,7 @@ function TeacherAttendanceAnalytics() {
     autoTable(doc, {
       startY: nextY + 4,
       head: [["Student Name", "Attendance %", "Risk Status"]],
-      body: atRiskStudents.map((s) => [s.studentName, `${s.attendancePct}%`, riskStatusFor(s.attendancePct).label]),
+      body: pdfSafeRows(atRiskStudents.map((s) => [s.studentName, `${s.attendancePct}%`, riskStatusFor(s.attendancePct).label])),
       headStyles: { fillColor: [0, 24, 69] },
       styles: { fontSize: 9 },
     });

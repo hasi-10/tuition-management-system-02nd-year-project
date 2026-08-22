@@ -19,6 +19,7 @@ import GradeFilterSelect from "../../components/GradeFilterSelect";
 import { formatGradeLabel } from "../../utils/classLevels";
 import { getPaymentStatusBadge } from "../../utils/paymentStatus";
 import profile from "../../assets/profile.png";
+import { studentPhotoUrl } from "../../utils/fileUrls";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Orange is reserved for the single headline stat (Total students).
@@ -361,14 +362,7 @@ function TeacherStudent() {
                         <td style={{ padding: "12px 8px" }}>
                           <div className="d-flex align-items-center gap-2">
                             <img
-                              src={
-                                student.profileImage
-                                  ? `${
-                                      process.env.REACT_APP_API_URL ||
-                                      "http://localhost:5000"
-                                    }/uploads/${student.profileImage}`
-                                  : profile
-                              }
+                              src={studentPhotoUrl(student) || profile}
                               alt={student.fullName}
                               className="rounded-circle"
                               style={{ width: "32px", height: "32px", objectFit: "cover" }}
@@ -529,13 +523,7 @@ function TeacherStudent() {
 
             <div className="text-center p-4">
               <img
-                src={
-                  selectedStudent.profileImage
-                    ? `${
-                        process.env.REACT_APP_API_URL || "http://localhost:5000"
-                      }/uploads/${selectedStudent.profileImage}`
-                    : profile
-                }
+                src={studentPhotoUrl(selectedStudent) || profile}
                 alt={selectedStudent.fullName}
                 className="rounded-circle mb-3"
                 style={{

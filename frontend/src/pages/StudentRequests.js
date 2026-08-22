@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import StudentSidebar from "../components/StudentSlidebar";
 import StudentTopBar from "../components/StudentTopBar";
 import API from "../services/api";
+import { requestAttachmentUrl } from "../utils/fileUrls";
 import {
   Plus,
   XLg,
@@ -450,7 +451,7 @@ function StudentRequests() {
 
               {viewingRequest.attachment && (
                 <a
-                  href={`http://localhost:5000/uploads/${viewingRequest.attachment}`}
+                  href={requestAttachmentUrl(viewingRequest)}
                   target="_blank"
                   rel="noreferrer"
                   className="d-inline-flex align-items-center gap-2 mb-3"

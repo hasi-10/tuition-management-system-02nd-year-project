@@ -1,4 +1,6 @@
+const mongoose = require("mongoose");
 const TeacherRequest = require("../models/TeacherRequest");
+const driveStorage = require("../utils/driveStorage");
 const Teacher = require("../models/Teacher/teacher");
 const User = require("../models/User");
 const StudentProfile = require("../models/StudentProfile");
@@ -65,13 +67,56 @@ const createRequest = async (req, res) => {
       return res.status(403).json({ success: false, message: "Only teachers and students can create requests." });
     }
 
+    // Phase 4: the attachment goes to Google Drive rather than
+    // backend/uploads/. Uploaded and verified BEFORE the request is created,
+    // so a Drive failure means no request is created pointing at a file that
+    // does not exist — the sender simply sees the error and can retry.
+    //
+    // The id is pre-generated so the file can be tagged with the request it
+    // belongs to, matching how study-material uploads already work.
+    // This ONE collection carries both directions of request: teacher -> admin
+    // (the original) and student -> admin/teacher. The attachment therefore
+    // goes to whichever centralized folder matches who actually sent it, so
+    // "Teacher Requests" holds teachers' files and "Student Requests" holds
+    // students'. Both are flat — no folder per person.
+    const requestId = new mongoose.Types.ObjectId();
+    const sentByStudent = senderFields.senderRole === "student";
+
+    let stored = null;
+    if (req.file) {
+      try {
+        stored = await driveStorage.storeFile({
+          buffer: req.file.buffer,
+          originalName: req.file.originalname,
+          mimeType: req.file.mimetype,
+          folder: sentByStudent ? "studentRequests" : "teacherRequests",
+          ownerId: sentByStudent
+            ? senderFields.studentId
+            : senderFields.teacherId || req.user.id,
+          recordId: requestId,
+          kind: sentByStudent ? "student-request-attachment" : "teacher-request-attachment",
+          uploadedBy: req.user.id,
+        });
+      } catch (driveErr) {
+        console.log("[teacher-requests] Drive upload failed:", driveErr.message);
+        return res.status(502).json({
+          success: false,
+          message: "Unable to upload the attachment to Google Drive. Please try again.",
+        });
+      }
+    }
+
     const request = await TeacherRequest.create({
+      _id: requestId,
       ...senderFields,
       requestType,
       title,
       description,
       priority,
-      attachment: req.file ? req.file.filename : "",
+      // Both written: attachmentFile is what the resolver reads, attachment
+      // keeps the legacy readers working.
+      attachment: stored ? stored.fileName : "",
+      ...(stored ? { attachmentFile: stored.meta } : {}),
     });
 
     res.status(201).json({

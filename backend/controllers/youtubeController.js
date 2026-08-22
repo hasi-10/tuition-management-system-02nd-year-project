@@ -17,7 +17,10 @@ const { isALBatch } = require("../utils/classLevels");
 const Recording = require("../models/Recording");
 
 const EDUCATION_CATEGORY_ID = "27";
-const FRONTEND_SUCCESS_REDIRECT = "http://localhost:3000/teacher-class-recordings?youtube=connected";
+// Points at the ADMIN recordings page: connecting the channel is an admin
+// action now, so that is who is sitting in front of the browser when Google
+// sends the user back.
+const FRONTEND_SUCCESS_REDIRECT = "http://localhost:3000/admin-class-recordings?youtube=connected";
 
 // Used whenever the teacher doesn't supply their own thumbnail. Never
 // deleted by any cleanup path — only files multer actually wrote for a
@@ -34,10 +37,16 @@ const THUMBNAIL_MIME_TYPES = {
 // Phase 3 Part 1: connect-only. No video upload, no MongoDB persistence —
 // tokens are only logged to confirm the OAuth round-trip works end to end.
 // Wiring these tokens to a teacher record is a later phase.
+// Returns the Google consent URL as JSON rather than 302-redirecting to it.
+//
+// This route is admin-only now, so it is reached by an authenticated fetch
+// (which carries the JWT) rather than by pointing the browser straight at it —
+// a plain navigation cannot send an Authorization header, so a redirect here
+// would only ever produce a 401. The admin page takes this url and navigates.
 const connectYoutube = (req, res) => {
   console.log("[YouTube OAuth] CONNECT route reached");
   const authUrl = getYoutubeAuthUrl(req.query.teacherId || "");
-  res.redirect(authUrl);
+  res.json({ success: true, url: authUrl });
 };
 
 // Lets the frontend verify the connection actually still exists on the

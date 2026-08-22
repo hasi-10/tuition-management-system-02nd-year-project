@@ -185,7 +185,14 @@ function TeacherDashboard() {
   ];
 
   const quickActions = [
-    { label: "Create quiz", icon: FileEarmarkPlus, path: "/teacher/create-quiz" },
+    // Goes to Quiz Management and opens its existing "Create quiz" popup.
+    //
+    // This used to jump straight to /teacher/create-quiz, but that page reads
+    // the class (teacherId, classId, subject, grade) from router state — and
+    // a quick action passes none, so it opened with "Subject :" and "Grade :"
+    // blank and the quiz could not actually be created. The popup is where a
+    // class and the quiz details are chosen, so the action starts there.
+    { label: "Create quiz", icon: FileEarmarkPlus, path: "/teacher-quizzes", state: { openCreate: true } },
     { label: "Add class", icon: PlusCircle, path: "/teacher-classes" },
     { label: "View students", icon: People, path: "/teacher-students" },
     { label: "Earnings report", icon: BarChartLine, path: "/teacher-payment" },
@@ -212,7 +219,7 @@ function TeacherDashboard() {
       >
         {/* ================= TOP NAVBAR ================= */}
         <TeacherTopNavbar
-          title={`${greeting}${teacher.fullName ? `, ${teacher.fullName.split(" ")[0]}` : ""}`}
+          title={`${greeting}${teacher.fullName ? `, ${teacher.fullName.split(" ")[0]}` : ""}`}
         />
 
         <div className="container-fluid p-4">
@@ -309,14 +316,23 @@ function TeacherDashboard() {
                   No classes scheduled for today.
                 </div>
               ) : (
-                <div className="d-flex flex-column gap-2">
+                // Scrolls inside the card once there are more classes than
+                // fit — with a full day's schedule this list ran to ~900px and
+                // stretched the panel past everything beside it. og-scroll is
+                // the shared thin scrollbar in index.css. flexShrink: 0 on the
+                // rows matters: they are flex children of a height-capped
+                // column and would otherwise squash instead of overflowing.
+                <div
+                  className={`d-flex flex-column gap-2 og-scroll${darkMode ? " og-scroll-dark" : ""}`}
+                  style={{ maxHeight: 400, overflowY: "auto", paddingRight: 4 }}
+                >
                   {schedule.map((item, i) => (
                     <div
                       key={i}
                       role="button"
                       onClick={() => navigate("/teacher-classes")}
                       className="d-flex align-items-center justify-content-between rounded-4 p-3"
-                      style={{ background: t.surfaceSoft, cursor: "pointer" }}
+                      style={{ background: t.surfaceSoft, cursor: "pointer", flexShrink: 0 }}
                     >
                       <div className="d-flex align-items-center gap-3">
                         <div
@@ -382,7 +398,7 @@ function TeacherDashboard() {
                     <button
                       className="btn w-100 rounded-4 border-0 d-flex flex-column align-items-start p-3"
                       style={{ background: t.surfaceSoft }}
-                      onClick={() => navigate(action.path)}
+                      onClick={() => navigate(action.path, action.state ? { state: action.state } : undefined)}
                     >
                       <div
                         className="d-flex align-items-center justify-content-center rounded-circle mb-2"

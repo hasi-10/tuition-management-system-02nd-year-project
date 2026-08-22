@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { useState, useEffect, useMemo } from "react";
+import { formatClassLabel } from "../utils/classLevels";
 import API from "../services/api";
 import "../Styles/Calendar.css";
 import StudentSidebar from "../components/StudentSlidebar";
@@ -535,6 +536,13 @@ function StudentDashboard() {
                 </span>
               </div>
 
+              {/* Scrolls within the panel once there are more classes than
+                  fit, instead of stretching the card past the calendar beside
+                  it. og-scroll is the shared thin scrollbar (index.css). */}
+              <div
+                className={`og-scroll${darkMode ? " og-scroll-dark" : ""}`}
+                style={{ maxHeight: 360, overflowY: "auto", paddingRight: 4 }}
+              >
               {loading ? (
                 <div style={{ fontSize: "13px", color: darkMode ? "#a0aec0" : "#718096" }}>Loading...</div>
               ) : todaysClasses.length === 0 ? (
@@ -589,7 +597,11 @@ function StudentDashboard() {
                         fontSize: "12px",
                         color: darkMode ? "#718096" : "#a0aec0",
                       }}>
-                        {cls.teacher} • Grade {cls.grade}{cls.classType ? ` (${cls.classType})` : ""}
+                        {/* Was `Grade {cls.grade}`, which produced
+                            "Grade 2027 A/L Batch" for A/L classes and
+                            "Grade Grade 9" for the doubled values in the
+                            course data. */}
+                        {cls.teacher} • {formatClassLabel(cls.grade, cls.classType)}
                       </div>
                     </div>
                   </div>
@@ -630,6 +642,7 @@ function StudentDashboard() {
                 </div>
                 ))
               )}
+              </div>
             </div>
           </div>
 

@@ -363,14 +363,14 @@ function MyCourses() {
                             <PatchQuestionFill size={15} /> Quiz
                           </button>
 
+                          {/* Goes to Order Tutes (/order-material), the same
+                              page the student sidebar links to. The navigation
+                              state that used to be passed here was read by
+                              neither page, so it is not carried over. */}
                           <button
                             className="mc-btn"
                             disabled={!isActive}
-                            onClick={() =>
-                              navigate("/student-study-materials", {
-                                state: { courseId: course.courseId, subject: course.subject, grade: course.grade, classType: course.classType || null, teacherName: course.teacherName },
-                              })
-                            }
+                            onClick={() => navigate("/order-material")}
                             style={ghostBtn}
                           >
                             <FileEarmarkPdfFill size={15} /> Materials

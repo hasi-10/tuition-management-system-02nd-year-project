@@ -11,7 +11,9 @@ import {
   BroadcastPin,
   HourglassSplit,
   CalendarX,
+  MortarboardFill,
 } from "react-bootstrap-icons";
+import { formatClassLabel } from "../utils/classLevels";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Orange is reserved for the single primary action ("Join live class").
@@ -324,9 +326,35 @@ function MyTimetable() {
                     <div className="rounded-4 h-100 p-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
                       {/* Title + status */}
                       <div className="d-flex justify-content-between align-items-start mb-2">
-                        <h5 className="fw-bold mb-0" style={{ color: t.text }}>
-                          {item.subject}
-                        </h5>
+                        <div>
+                          <h5 className="fw-bold mb-0" style={{ color: t.text }}>
+                            {item.subject}
+                          </h5>
+
+                          {/* Grade / batch of the class. The timetable API has
+                              always returned grade + classType; the card just
+                              never showed them, so two classes for different
+                              grades of the same subject looked identical.
+                              formatClassLabel renders "Grade 9" or
+                              "2027 A/L Batch - Revision" and collapses the
+                              doubled "Grade Grade 9" values in the data. */}
+                          {item.grade && (
+                            <span
+                              className="d-inline-flex align-items-center gap-2 mt-2"
+                              style={{
+                                background: "rgba(255,146,4,0.12)",
+                                color: "#d97600",
+                                fontSize: "11px",
+                                fontWeight: 700,
+                                padding: "4px 12px",
+                                borderRadius: 999,
+                              }}
+                            >
+                              <MortarboardFill size={11} />
+                              {formatClassLabel(item.grade, item.classType)}
+                            </span>
+                          )}
+                        </div>
 
                         <span
                           className="rounded-pill px-3 py-1 fw-bold d-inline-flex align-items-center gap-1 flex-shrink-0"

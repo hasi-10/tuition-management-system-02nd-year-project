@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import StudentSidebar from "../components/StudentSlidebar";
 import StudentTopBar from "../components/StudentTopBar";
 import API from "../services/api";
@@ -29,6 +29,15 @@ const COLORS = {
 function QuizResultDetails() {
   const { submissionId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Where "Back" returns to. This page is reachable from BOTH Quiz Results
+  // and Exam Results, but always navigated to /results — so opening a quiz
+  // from Quiz Results and pressing Back dumped the student on Exam Results.
+  // The opener now says where it came from; /results stays the default for
+  // any caller that doesn't (and for a directly-pasted URL).
+  const backTo = location.state?.from || "/student-quiz-results";
+  const backLabel = location.state?.fromLabel || "Quiz Results";
   const [darkMode, setDarkMode] = useState(false);
   const [student, setStudent] = useState({ fullName: "", profileImage: "" });
   const [loading, setLoading] = useState(true);
@@ -117,9 +126,9 @@ function QuizResultDetails() {
           <button
             className="btn btn-sm rounded-pill fw-bold border-0 d-flex align-items-center gap-2 mb-3"
             style={{ background: t.surfaceSoft, color: t.text, fontSize: 12.5, padding: "8px 16px" }}
-            onClick={() => navigate("/results")}
+            onClick={() => navigate(backTo)}
           >
-            <ArrowLeft size={13} /> Back to Results
+            <ArrowLeft size={13} /> Back to {backLabel}
           </button>
 
           {loading ? (

@@ -25,6 +25,7 @@ import {
 
 import axios from "axios";
 import { isSessionLive } from "../../utils/sessionStatus";
+import { formatGradeLabel, formatClassLabel } from "../../utils/classLevels";
 
 /*
   Brand palette — navy / orange / white / light-bg, plus three status
@@ -202,16 +203,8 @@ function TeacherClasses() {
     }
   };
 
-  // "Recording" buttons (both the course card's and each session row's)
-  // open the dedicated upload page — never an inline upload — so there's
-  // exactly one recording-upload flow, not two different behaviors behind
-  // an identically-labeled button. Pass a single-session array from a
-  // session row so that page auto-selects it instead of showing a picker.
-  const goToUploadRecording = (course, sessionsOverride) => {
-    navigate("/teacher-upload-recording", {
-      state: { course, sessions: sessionsOverride || course.sessions || [] },
-    });
-  };
+  // The recording-upload navigation was removed: uploading a class recording
+  // is an admin action now, so this page no longer offers it.
 
   const handleStartSession = (session) => {
     if (!session.meetingLink) {
@@ -238,11 +231,9 @@ function TeacherClasses() {
         `http://localhost:5000/api/attendance-reports/course/${course._id}`
       );
       setAttendanceReport(res.data.data || []);
-      setAttendanceCourseLabel(
-        course.classType
-          ? `${course.subject} – ${course.grade} (${course.classType})`
-          : `${course.subject} – ${course.grade}`
-      );
+      // formatClassLabel normalises the grade, so this label (which also ends
+      // up in the attendance PDF) never reads "Grade Grade 10".
+      setAttendanceCourseLabel(`${course.subject} – ${formatClassLabel(course.grade, course.classType)}`);
       setShowAttendanceModal(true);
     } catch (err) {
       console.log(err);
@@ -457,22 +448,15 @@ function TeacherClasses() {
               {course.subject}
             </div>
             <span style={gradePill}>
-              {course.classType ? `${course.grade} – ${course.classType}` : course.grade}
+              {formatClassLabel(course.grade, course.classType)}
             </span>
           </div>
         </div>
 
         <div className="d-flex align-items-center gap-2 flex-shrink-0">
-          {/* NEW: upload recording button */}
-          <button
-            title="Upload a class recording"
-            onClick={() => goToUploadRecording(course)}
-            className="tc-primary"
-            style={uploadPill}
-          >
-            <CloudUpload size={13} /> Recording
-          </button>
-
+          {/* The "Recording" upload button was removed: recordings are
+              published by the admin now, and a teacher only views the ones
+              added for them (Class Recordings in the sidebar). */}
           <button
             title="Study materials"
             onClick={() => navigate("/teacher-study-materials", { state: { course } })}
@@ -560,7 +544,7 @@ function TeacherClasses() {
             <div className="fw-bold d-flex align-items-center gap-2 flex-wrap" style={{ fontSize: 14.5, color: t.text }}>
               {course.subject}
               <span style={gradePill}>
-                {course.classType ? `${course.grade} – ${course.classType}` : course.grade}
+                {formatClassLabel(course.grade, course.classType)}
               </span>
             </div>
 
@@ -847,36 +831,46 @@ function TeacherClasses() {
                   {liveGroup.length > 0 && (
                     <div className="mb-4">
                       <GroupHeader color={RED} soft="rgba(229,38,47,0.12)" title="Live now" count={liveGroup.length} />
-                      {liveGroup.map(({ session, course }) => (
-                        <SessionRow key={session._id} session={session} course={course} />
-                      ))}
+                      {/* Each group scrolls independently, so one long list
+                          never pushes the other groups off the page. */}
+                      <div className="og-scroll" style={{ maxHeight: 340, overflowY: "auto", paddingRight: 4 }}>
+                        {liveGroup.map(({ session, course }) => (
+                          <SessionRow key={session._id} session={session} course={course} />
+                        ))}
+                      </div>
                     </div>
                   )}
 
                   {upcomingGroup.length > 0 && (
                     <div className="mb-4">
                       <GroupHeader color={AMBER} soft="rgba(245,158,11,0.14)" title="Upcoming" count={upcomingGroup.length} />
-                      {upcomingGroup.map(({ session, course }) => (
-                        <SessionRow key={session._id} session={session} course={course} />
-                      ))}
+                      <div className="og-scroll" style={{ maxHeight: 340, overflowY: "auto", paddingRight: 4 }}>
+                        {upcomingGroup.map(({ session, course }) => (
+                          <SessionRow key={session._id} session={session} course={course} />
+                        ))}
+                      </div>
                     </div>
                   )}
 
                   {endedGroup.length > 0 && (
                     <div>
                       <GroupHeader color={GREEN} soft="rgba(22,163,74,0.14)" title="Ended" count={endedGroup.length} />
-                      {endedGroup.map(({ session, course }) => (
-                        <SessionRow key={session._id} session={session} course={course} />
-                      ))}
+                      <div className="og-scroll" style={{ maxHeight: 340, overflowY: "auto", paddingRight: 4 }}>
+                        {endedGroup.map(({ session, course }) => (
+                          <SessionRow key={session._id} session={session} course={course} />
+                        ))}
+                      </div>
                     </div>
                   )}
 
                   {cancelledGroup.length > 0 && (
                     <div>
                       <GroupHeader color={RED} soft="rgba(229,38,47,0.12)" title="Cancelled" count={cancelledGroup.length} />
-                      {cancelledGroup.map(({ session, course }) => (
-                        <SessionRow key={session._id} session={session} course={course} />
-                      ))}
+                      <div className="og-scroll" style={{ maxHeight: 340, overflowY: "auto", paddingRight: 4 }}>
+                        {cancelledGroup.map(({ session, course }) => (
+                          <SessionRow key={session._id} session={session} course={course} />
+                        ))}
+                      </div>
                     </div>
                   )}
                 </>
@@ -910,7 +904,7 @@ function TeacherClasses() {
                 icon={<GraphUp size={20} />}
                 iconBg="rgba(22,163,74,0.14)"
                 iconColor={GREEN}
-                title="View results"
+                title="Quiz Results"
                 onClick={() => navigate("/teacher-results")}
               />
             </div>
@@ -983,7 +977,7 @@ function TeacherClasses() {
                         <option value="">Select a course</option>
                         {courseSessions.map((c) => (
                           <option key={c._id} value={`${c.grade}|${c.classType || ""}`}>
-                            {c.classType ? `${c.grade} – ${c.classType}` : c.grade}
+                            {formatClassLabel(c.grade, c.classType)}
                           </option>
                         ))}
                       </select>

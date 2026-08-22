@@ -89,10 +89,23 @@ accountNumber: {
   default: "",
 },
 
+// The historical field: a bare filename in backend/uploads/. KEPT and still
+// written, so every existing reader keeps working during the Drive migration.
 slipImage: {
   type: String,
   default: "",
 },
+
+// Google Drive metadata for the same slip (Phase 2). Additive: a payment
+// without this block behaves exactly as it always has, served from the local
+// filename above. storageProvider is what decides which one is used, and
+// routes/fileRoutes.js already read this block — it simply had nothing to read
+// until now.
+//
+// Identical in shape to StudentProfile.profileImageFile and
+// Teacher.profileImageFile, so there is one storage representation system-wide.
+slipFile: require("../utils/driveStorage").driveFileSchema(mongoose),
+
 studentId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "User",

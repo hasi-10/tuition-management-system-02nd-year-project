@@ -28,7 +28,21 @@ const teacherSchema = new mongoose.Schema({
     },
   ],
 
+  // Historical field: a bare filename in backend/uploads/. Kept and still
+  // written so every existing reader keeps working unchanged.
   profileImage: { type: String, default: "" },
+
+  // Google Drive metadata for the same photo — mirrors StudentProfile so both
+  // roles resolve identically. Absent/local means "serve as before".
+  profileImageFile: {
+    storageProvider: { type: String, enum: ["local", "drive"], default: "local" },
+    driveFileId: { type: String, default: "" },
+    fileName: { type: String, default: "" },
+    mimeType: { type: String, default: "" },
+    fileSize: { type: Number, default: 0 },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    uploadedAt: { type: Date, default: null },
+  },
 
   // Teacher notification preferences — stored on the existing Teacher
   // document rather than in a new model, mirroring how a student's live on

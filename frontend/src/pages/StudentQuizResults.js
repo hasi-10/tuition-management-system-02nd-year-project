@@ -281,7 +281,14 @@ function StudentQuizResults() {
                                   <button
                                     className="btn btn-sm rounded-pill fw-bold border-0 d-flex align-items-center gap-1"
                                     style={{ background: COLORS.navy, color: COLORS.white, fontSize: 11.5, padding: "6px 14px" }}
-                                    onClick={() => navigate(`/quiz-result/${r.id}`)}
+                                    // Tells the details page where to go
+                                    // back to — it used to always return to
+                                    // Exam Results, even when opened from here.
+                                    onClick={() =>
+                                      navigate(`/quiz-result/${r.id}`, {
+                                        state: { from: "/student-quiz-results", fromLabel: "Quiz Results" },
+                                      })
+                                    }
                                   >
                                     <Eye size={11} /> View Result
                                   </button>

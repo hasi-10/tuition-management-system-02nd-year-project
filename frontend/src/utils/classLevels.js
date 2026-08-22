@@ -47,7 +47,16 @@ export function batchYearOf(value) {
 export function formatGradeLabel(value) {
   if (!value) return value;
   if (isALBatch(value)) return value;
-  return value.toString().startsWith("Grade ") ? value.toString() : `Grade ${value}`;
+
+  // Strips any number of existing "Grade " prefixes before adding exactly one.
+  //
+  // Previously this only checked startsWith("Grade "), which stopped a second
+  // prefix being added but left values that were ALREADY stored doubled — real
+  // Course rows contain "Grade Grade 8" — rendering as-is. Collapsing here
+  // fixes the display everywhere the helper is used without touching the
+  // stored data.
+  const bare = value.toString().trim().replace(/^(?:Grade\s+)+/i, "");
+  return bare ? `Grade ${bare}` : value.toString();
 }
 
 // The full class label a student belongs to, combining the grade/batch with
@@ -59,6 +68,29 @@ export function formatGradeLabel(value) {
 // Built on formatGradeLabel so the "Grade Grade 7" double-prefix guard and
 // the A/L-batch handling are not reimplemented. O/L courses normally carry
 // no classType, in which case the grade alone is returned.
+// Every class a teacher teaches, as display labels.
+//
+// A teacher's classes are stored in two separate places: O/L grades in
+// `grades[]` (which real data holds inconsistently — some rows are "Grade 8",
+// others a bare "7"), and A/L work in `alBatches[]` as
+// { batchYear, classTypes[] }. Reading only `grades[]` is why a profile could
+// show a chip that just said "7", and why A/L batches never appeared at all.
+//
+// formatGradeLabel normalises the O/L side (and its "Grade Grade 8" guard
+// handles the already-prefixed rows). Duplicates are collapsed, since the
+// same grade can legitimately appear twice in the stored array.
+export function teacherClassBadges(teacher) {
+  if (!teacher) return [];
+
+  const ol = (teacher.grades || []).filter(Boolean).map((g) => formatGradeLabel(g));
+
+  const al = (teacher.alBatches || []).flatMap((b) =>
+    (b.classTypes || []).map((ct) => `${b.batchYear} A/L Batch – ${ct}`)
+  );
+
+  return [...new Set([...ol, ...al])];
+}
+
 export function formatClassLabel(grade, classType) {
   const base = formatGradeLabel(grade);
   if (!base) return "";

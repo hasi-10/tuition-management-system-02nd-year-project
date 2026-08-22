@@ -70,10 +70,18 @@ const teacherRequestSchema = new mongoose.Schema(
       default: "Medium",
     },
 
+    // Historical field: a bare filename in backend/uploads/. KEPT and still
+    // written so every existing reader keeps working.
     attachment: {
       type: String,
       default: "",
     },
+
+    // Google Drive metadata for the same attachment (Phase 4). Additive and
+    // identically shaped to profileImageFile / slipFile / coverImageFile.
+    // routes/fileRoutes.js already reads this block — it simply had nothing to
+    // read until now.
+    attachmentFile: require("../utils/driveStorage").driveFileSchema(mongoose),
 
     status: {
       type: String,

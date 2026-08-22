@@ -716,7 +716,10 @@ function TeacherPayment() {
                   <div className="fw-bold mb-2" style={{ fontSize: "12.5px", color: t.textMuted }}>
                     Uploaded bank slip
                   </div>
+                  {/* This page maps the API's _id to `id` (see loadPayments),
+                      so the slip must be requested with that. */}
                   <BankSlipThumbnail
+                    paymentId={selectedPayment.id}
                     slipImage={selectedPayment.slipImage}
                     missing={slipMissing}
                     onMissing={() => setSlipMissing(true)}
@@ -766,6 +769,7 @@ function TeacherPayment() {
       {/* Full-screen bank slip popup — the shared component, so this behaves
           exactly as it does on the Admin side. */}
       <BankSlipModal
+        paymentId={selectedPayment?.id}
         slipImage={selectedPayment?.slipImage}
         open={slipOpen && !!selectedPayment}
         onClose={() => setSlipOpen(false)}

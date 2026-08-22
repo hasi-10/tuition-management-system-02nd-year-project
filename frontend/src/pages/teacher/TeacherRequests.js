@@ -15,6 +15,7 @@ import {
 import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
 import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
 import API from "../../services/api";
+import { requestAttachmentUrl } from "../../utils/fileUrls";
 
 const COLORS = {
   primary: "#FF9204",
@@ -637,7 +638,7 @@ function TeacherRequests() {
 
               {viewingRequest.attachment && (
                 <a
-                  href={`http://localhost:5000/uploads/${viewingRequest.attachment}`}
+                  href={requestAttachmentUrl(viewingRequest)}
                   target="_blank"
                   rel="noreferrer"
                   className="d-inline-flex align-items-center gap-2 mb-3"
@@ -747,7 +748,7 @@ function TeacherRequests() {
 
               {viewingInboxRequest.attachment && (
                 <a
-                  href={`http://localhost:5000/uploads/${viewingInboxRequest.attachment}`}
+                  href={requestAttachmentUrl(viewingInboxRequest)}
                   target="_blank"
                   rel="noreferrer"
                   className="d-inline-flex align-items-center gap-2 mb-3"

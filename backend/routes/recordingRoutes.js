@@ -20,17 +20,21 @@ const sessionCourseId = async (req) => {
   return session ? session.courseId : null;
 };
 
-// Upload a recording for a session — Teacher and Admin both use this same
-// endpoint/controller/model (no duplicate route, no duplicate business
-// logic). requireAuth reads the real JWT issued at login; requireRole
-// checks the role embedded in that token, not anything client-supplied —
-// a student calling this directly gets 401/403, same as any other role.
-// Placed before the multipart parser so an unauthorized request is
-// rejected before any file bytes are read.
+// Upload a recording for a session — ADMIN ONLY.
+//
+// This used to allow "teacher" as well. Uploading recordings is now an admin
+// responsibility across the board: teachers view the recordings the admin has
+// added for them and no longer add their own, so the teacher role is removed
+// here for the same reason it was removed from the YouTube upload.
+//
+// requireAuth reads the real JWT issued at login; requireRole checks the role
+// embedded in that token, not anything client-supplied. Placed before the
+// multipart parser so an unauthorized request is rejected before any file
+// bytes are read.
 router.post(
   "/:id/recording",
   requireAuth,
-  requireRole("teacher", "admin"),
+  requireRole("admin"),
   videoUpload.single("recording"),
   uploadRecording
 );

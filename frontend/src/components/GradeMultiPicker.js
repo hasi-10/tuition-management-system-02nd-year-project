@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { CheckLg } from "react-bootstrap-icons";
-import { OL_GRADES, getALBatchYears, CLASS_TYPES } from "../utils/classLevels";
+import { OL_GRADES, getALBatchYears, CLASS_TYPES, formatGradeLabel } from "../utils/classLevels";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -70,7 +70,11 @@ function GradeMultiPicker({
     if (!scheduleEnabled) return;
 
     const expected = [
-      ...grades.map((g) => ({ grade: `Grade ${g}`, classType: null })),
+      // formatGradeLabel instead of a raw `Grade ${g}` template: the grades
+      // array is not consistently bare. Real records hold a mix of "7" and
+      // "Grade 8", so prefixing unconditionally produced "Grade Grade 8" in
+      // the schedule rows below.
+      ...grades.map((g) => ({ grade: formatGradeLabel(g), classType: null })),
       ...alBatches.flatMap((b) =>
         (b.classTypes || []).map((ct) => ({ grade: `${b.batchYear} A/L Batch`, classType: ct }))
       ),
@@ -117,7 +121,7 @@ function GradeMultiPicker({
               onClick={() => toggleGrade(g)}
             >
               {active && <CheckLg size={11} />}
-              Grade {g}
+              {formatGradeLabel(g)}
             </button>
           );
         })}

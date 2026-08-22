@@ -3,6 +3,7 @@ const path = require("path");
 const { resolveLocalFile, streamFileToResponse } = require("../utils/localFileStream");
 const mongoose = require("mongoose");
 
+const driveStorage = require("../utils/driveStorage");
 const StudentMaterialSubmission = require("../models/StudentMaterialSubmission");
 const StudyMaterial = require("../models/StudyMaterial");
 const Course = require("../models/Course/course");
@@ -72,16 +73,35 @@ const uploadSubmission = async (req, res) => {
     // record it belongs to — mirrors exactly what the teacher upload does.
     const submissionId = new mongoose.Types.ObjectId();
 
+    // Phase 6: written answers go to the centralized "Written Answers" folder.
+    //
+    // Previously each student got their own folder under "Student Submissions",
+    // which meant a new Drive folder per student and an extra API round-trip
+    // per upload. The owning record is now identified by the filename prefix
+    // and by appProperties instead — and nothing ever SEARCHES Drive for a
+    // file, because driveFileId is stored in MongoDB and is what every read
+    // uses. Submissions already sitting in "Student Submissions/<studentId>/"
+    // are left exactly where they are: they are on Drive and working, and
+    // moving them would risk live data for no functional gain.
     let uploaded;
     try {
-      uploaded = await googleDriveService.uploadFile({
+      const stored = await driveStorage.storeFile({
         buffer: req.file.buffer,
         originalName: req.file.originalname,
         mimeType: req.file.mimetype,
-        folderSegments: ["Student Submissions", String(studentId)],
-        recordId: String(submissionId),
-        appProperties: { kind: "student-submission", studentId, courseId, studyMaterialId, submissionId },
+        folder: "writtenAnswers",
+        ownerId: studentId,
+        recordId: submissionId,
+        kind: "written-answer",
+        uploadedBy: studentId,
       });
+      // Mapped back to the shape the rest of this function already expects.
+      uploaded = {
+        fileId: stored.fileId,
+        fileName: stored.fileName,
+        logicalPath: `Written Answers/${stored.fileName}`,
+        folderId: "",
+      };
     } catch (driveErr) {
       console.log("Drive upload error:", driveErr);
       return res.status(502).json({

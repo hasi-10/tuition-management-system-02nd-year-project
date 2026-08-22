@@ -74,6 +74,8 @@ const studyMaterialSchema = new mongoose.Schema(
     // migration — nothing is silently reinterpreted.
     storageProvider: {
       type: String,
+      // Only these two exist. "local" = backend/uploads/ (being migrated away),
+      // "drive" = Google Drive, the target for every uploaded file.
       enum: ["local", "drive"],
       default: "local",
     },
@@ -107,6 +109,16 @@ const studyMaterialSchema = new mongoose.Schema(
       default: "",
     },
 
+    // The name the file had in backend/uploads/materials/ before Phase 8 moved
+    // it to Drive. Recorded because pdfUrl doubles as the storage pointer and
+    // is repointed at the Drive id on migration (exactly as a fresh Drive
+    // upload leaves it) — this keeps the untouched local backup findable.
+    // Empty for records that were never local.
+    localFileName: {
+      type: String,
+      default: "",
+    },
+
     mimeType: {
       type: String,
       default: "application/pdf",
@@ -117,16 +129,22 @@ const studyMaterialSchema = new mongoose.Schema(
       default: 0,
     },
 
-    // Optional cover image for the Order Material cards. Deliberately NOT
-    // stored in Google Drive: printed-material artwork uses the same local
-    // uploads/ folder and public /uploads/<file> static route that teacher
-    // profile photos already use. Only the DIGITAL lesson PDF above still
-    // goes to Drive. Holds a bare filename; empty string means "no image",
-    // so materials predating this field fall back to a generated tile.
+    // Optional cover image for the Order Material cards. Holds a bare
+    // filename; empty string means "no image", so materials predating this
+    // field fall back to a generated tile.
+    //
+    // KEPT and still written after Phase 3 moved cover storage to Google
+    // Drive, so any reader still resolving a cover by name keeps working.
     coverImage: {
       type: String,
       default: "",
     },
+
+    // Google Drive metadata for the cover image (Phase 3). Additive and
+    // identically shaped to profileImageFile / slipFile, so there is one
+    // storage representation system-wide. A material without this block is
+    // served from the local filename above, exactly as before.
+    coverImageFile: require("../utils/driveStorage").driveFileSchema(mongoose),
 
     // Optional price for a printed copy, shown on the Order Material card.
     // Display only — ordering is not wired into the payment module, so this

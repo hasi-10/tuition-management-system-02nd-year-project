@@ -68,13 +68,21 @@ function getDrive() {
 // the user's input is ever used as a folder or path segment — "..", "/"
 // and "\" cannot survive this, which is what makes path traversal
 // impossible regardless of what a client sends as the filename.
-function safeFileName(originalName) {
+//
+// `extension` defaults to ".pdf" so the two original callers (study materials
+// and student submissions, both PDF-only) behave exactly as they always have.
+// Profile photos pass their own image extension instead.
+function safeFileName(originalName, extension = ".pdf") {
   const raw = String(originalName || "file");
   const base = path
     .basename(raw, path.extname(raw))
     .replace(/[^a-zA-Z0-9-_]+/g, "_")
     .slice(0, 80);
-  return `${base || "file"}.pdf`;
+  const ext = String(extension || ".pdf").toLowerCase();
+  // The extension is caller-supplied, never user-supplied, but it is still
+  // constrained here so a stray value cannot introduce a path segment.
+  const safeExt = /^\.[a-z0-9]{1,8}$/.test(ext) ? ext : ".pdf";
+  return `${base || "file"}${safeExt}`;
 }
 
 // Folder ids are stable, so resolving the same folder on every upload
@@ -140,7 +148,16 @@ async function ensureFolder(name, parentId) {
  * Returns { fileId, fileName, folderId, logicalPath, size, mimeType }.
  * `fileId` is the value MongoDB stores and the only thing needed later.
  */
-async function uploadFile({ buffer, originalName, mimeType, folderSegments = [], recordId, appProperties = {} }) {
+async function uploadFile({
+  buffer,
+  originalName,
+  mimeType,
+  folderSegments = [],
+  recordId,
+  appProperties = {},
+  // Optional. Omitted -> ".pdf", i.e. the historical behaviour.
+  extension,
+}) {
   if (!buffer || !buffer.length) {
     throw new Error("No file data to upload.");
   }
@@ -153,7 +170,7 @@ async function uploadFile({ buffer, originalName, mimeType, folderSegments = [],
     parentId = await ensureFolder(segment, parentId);
   }
 
-  const cleanName = safeFileName(originalName);
+  const cleanName = safeFileName(originalName, extension);
   const driveName = recordId ? `${recordId}__${cleanName}` : cleanName;
   const logicalPath = [...folderSegments, recordId, cleanName].filter(Boolean).join("/");
 

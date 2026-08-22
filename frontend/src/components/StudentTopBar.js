@@ -9,6 +9,11 @@ import StudentProfileDropdown from "./StudentProfileDropdown";
 // is in flight. Cleared by the sidebar's logout (localStorage.clear()).
 const NAME_KEY = "studentFullName";
 const IMAGE_KEY = "studentProfileImage";
+// The profile document's own id, cached alongside the name and photo. Needed
+// because a photo stored on Google Drive is addressed by RECORD, not by
+// filename — without an id the avatar could only be resolved for photos that
+// still happen to sit in backend/uploads/.
+const ID_KEY = "studentProfileId";
 
 function StudentTopBar({ darkMode, student, title, subtitle }) {
   // ================= UI TOKENS =================
@@ -35,6 +40,7 @@ function StudentTopBar({ darkMode, student, title, subtitle }) {
   const [profile, setProfile] = useState(() => ({
     fullName: student?.fullName || localStorage.getItem(NAME_KEY) || "",
     profileImage: student?.profileImage || localStorage.getItem(IMAGE_KEY) || "",
+    _id: student?._id || localStorage.getItem(ID_KEY) || "",
   }));
 
   useEffect(() => {
@@ -50,7 +56,16 @@ function StudentTopBar({ darkMode, student, title, subtitle }) {
     if (student?.fullName) {
       localStorage.setItem(NAME_KEY, student.fullName);
       if (student.profileImage) localStorage.setItem(IMAGE_KEY, student.profileImage);
-      setProfile({ fullName: student.fullName, profileImage: student.profileImage || "" });
+      if (student._id) localStorage.setItem(ID_KEY, student._id);
+      setProfile({
+        fullName: student.fullName,
+        _id: student._id || localStorage.getItem(ID_KEY) || "",
+        // Falls back to the cached image. Most pages pass only a name in
+        // `student`, and reading student.profileImage alone blanked the photo
+        // on every one of them — which is why the avatar appeared on some
+        // pages and not others.
+        profileImage: student.profileImage || localStorage.getItem(IMAGE_KEY) || "",
+      });
       return;
     }
 
@@ -65,7 +80,15 @@ function StudentTopBar({ darkMode, student, title, subtitle }) {
         if (!data.fullName) return;
         localStorage.setItem(NAME_KEY, data.fullName);
         if (data.profileImage) localStorage.setItem(IMAGE_KEY, data.profileImage);
-        setProfile({ fullName: data.fullName, profileImage: data.profileImage || "" });
+        // Either id works: the backend's profile-photo route matches a profile
+        // on userId OR on its own _id.
+        const profileId = String(data.userId?._id || data.userId || data._id || "");
+        if (profileId) localStorage.setItem(ID_KEY, profileId);
+        setProfile({
+          fullName: data.fullName,
+          profileImage: data.profileImage || "",
+          _id: profileId,
+        });
       })
       .catch(() => {
         // A missing/failed profile just leaves the cached or placeholder
@@ -75,7 +98,7 @@ function StudentTopBar({ darkMode, student, title, subtitle }) {
     return () => {
       cancelled = true;
     };
-  }, [student?.fullName, student?.profileImage]);
+  }, [student?.fullName, student?.profileImage, student?._id]);
 
   const loadNotifications = async () => {
     try {
@@ -225,7 +248,7 @@ function StudentTopBar({ darkMode, student, title, subtitle }) {
         {/* Profile */}
         <StudentProfileDropdown
           fullName={profile.fullName || "Student"}
-          profileImage={profile.profileImage}
+          person={profile}
         />
       </div>
     </div>

@@ -109,7 +109,7 @@ function TeacherTopNavbar({
 
         <TeacherProfileDropdown
           fullName={teacher.name}
-          profileImage={teacher.profileImage}
+          person={teacher}
         />
 
       </div>

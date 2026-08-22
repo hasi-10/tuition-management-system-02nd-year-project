@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
@@ -21,11 +20,9 @@ import {
   GraphUp,
   JournalText,
   BookFill,
-  TrashFill,
   CheckCircleFill,
   ExclamationTriangleFill,
   XCircleFill,
-  PatchQuestionFill,
   ClipboardDataFill,
   FileEarmarkPdfFill,
   FileEarmarkSpreadsheetFill,
@@ -116,8 +113,39 @@ function StudentResult() {
       // page instead of a hard redirect away from it.
       const res = await API.get(`/results/student/${studentId}`, { skipPaymentRedirect: true });
       const data = res.data?.data;
-      setBySubject(data?.bySubject || {});
-      setMonthly(data?.monthly || []);
+
+      // This page is EXAM results only. The shared /results endpoint merges
+      // quiz submissions with manual assessment marks, which meant quiz rows
+      // were duplicated here alongside their own Quiz Results page. Filtering
+      // once, here, keeps every section below (subject cards, stat cards,
+      // Monthly Summary, Detailed Assessment Table) consistently exam-only —
+      // rather than filtering separately in four places.
+      //
+      // The endpoint is untouched: Quiz Results still reads the same data.
+      const examOnly = {};
+      Object.entries(data?.bySubject || {}).forEach(([subject, items]) => {
+        const kept = (items || []).filter((i) => i.source !== "quiz");
+        if (kept.length) examOnly[subject] = kept;
+      });
+      setBySubject(examOnly);
+
+      // Monthly buckets carry their own item lists, so they need the same
+      // treatment; a bucket left with no exam items is dropped entirely.
+      const monthlyExamOnly = (data?.monthly || [])
+        .map((bucket) => {
+          const items = (bucket.items || []).filter((i) => i.source !== "quiz");
+          if (!items.length) return null;
+          const pcts = items.map(getPercent).filter((p) => p !== null);
+          return {
+            ...bucket,
+            items,
+            // Recomputed from the remaining items so the average reflects
+            // what is actually listed under it.
+            averagePct: pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : 0,
+          };
+        })
+        .filter(Boolean);
+      setMonthly(monthlyExamOnly);
       setSubjects(data?.subjects || []);
       if (data?.subjects?.length) setYearlySubject((prev) => prev || data.subjects[0]);
     } catch (err) {
@@ -144,20 +172,6 @@ function StudentResult() {
       setYearlyData([]);
     } finally {
       setYearlyLoading(false);
-    }
-  };
-
-  // Only quiz results can be deleted here — manual assessment marks are
-  // Teacher/Admin-owned, students have read-only access to those (per
-  // spec), so no delete action is offered for them.
-  const handleDeleteQuiz = async (submissionId) => {
-    if (!window.confirm("Delete this quiz result? This cannot be undone.")) return;
-    try {
-      await axios.delete(`http://localhost:5000/api/submissions/${submissionId}`);
-      loadResults();
-    } catch (err) {
-      console.log(err);
-      alert("Failed to delete result.");
     }
   };
 
@@ -272,48 +286,9 @@ function StudentResult() {
       .substring(0, 2)
       .toUpperCase() || "S";
 
-  // one "Title .......... 18/20" row, shared by the by-subject list and
-  // the Monthly Performance list
-  // Quiz results are clickable — opens the full question-by-question
-  // review for that exact attempt (GET /api/submissions/:id/review).
-  // Manual assessment rows stay non-interactive here, per spec: this
-  // review feature is quiz-only, kept separate from the Assessment
-  // module. Quiz-taking itself is never re-entered from this row — it's
-  // a review-only destination (see QuizResultDetails.js).
-  const ResultRow = ({ item, showDelete }) => {
-    const percent = getPercent(item);
-    const tone = scoreTone(percent);
-    const Icon = item.source === "quiz" ? PatchQuestionFill : ClipboardDataFill;
-    const clickable = item.source === "quiz";
-    return (
-      <div
-        className="d-flex align-items-center gap-2 py-2"
-        style={clickable ? { cursor: "pointer" } : undefined}
-        onClick={clickable ? () => navigate(`/quiz-result/${item.id}`) : undefined}
-        title={clickable ? "View detailed result" : undefined}
-      >
-        <Icon size={13} color={item.source === "quiz" ? "#0ea5e9" : "#8b5cf6"} className="flex-shrink-0" />
-        <span style={{ fontSize: 13.5, color: t.text, fontWeight: 600, whiteSpace: "nowrap" }}>{item.title}</span>
-        <span style={{ flex: 1, borderBottom: `1px dotted ${t.textFaint}`, marginBottom: 4 }} />
-        <span className="d-flex align-items-center gap-1 fw-bold flex-shrink-0" style={{ fontSize: 13.5, color: tone.color }}>
-          {tone.icon && <tone.icon size={11} />}
-          {item.total ? `${item.obtained}/${item.total}` : item.obtained}
-          {percent !== null && <small style={{ color: t.textMuted, fontWeight: 500 }}>&nbsp;({percent}%)</small>}
-        </span>
-        {clickable && <ChevronRight size={13} color={t.textFaint} className="flex-shrink-0" />}
-        {showDelete && item.source === "quiz" && (
-          <button
-            title="Delete result"
-            className="btn btn-sm border-0 flex-shrink-0"
-            style={{ background: "#ef44441f", color: "#ef4444", borderRadius: 8, padding: "3px 7px" }}
-            onClick={(e) => { e.stopPropagation(); handleDeleteQuiz(item.id); }}
-          >
-            <TrashFill size={11} />
-          </button>
-        )}
-      </div>
-    );
-  };
+  // The ResultRow component that lived here rendered the per-subject list
+  // that has been removed above. Nothing else used it, so it is gone with
+  // it — as is handleDeleteQuiz, which only that row could trigger.
 
   return (
     <div className="d-flex" style={{ minHeight: "100vh", overflow: "hidden" }}>
@@ -321,7 +296,7 @@ function StudentResult() {
 
       <div className="flex-grow-1" style={{ background: t.page, minHeight: "100vh", overflowY: "auto", height: "100vh" }}>
         <div className="px-5">
-          <StudentTopBar darkMode={darkMode} student={student} title="My Results" subtitle="Quiz results and manual assessments, combined" />
+          <StudentTopBar darkMode={darkMode} student={student} title="Exam Results" subtitle="Marks entered by your teachers" />
         </div>
 
         <div className="container-fluid px-5 pt-4 pb-5">
@@ -343,7 +318,7 @@ function StudentResult() {
               {/* ================= STAT CARDS + DOWNLOAD ================= */}
               <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                 <h6 className="fw-bold mb-0" style={{ color: t.text }}>
-                  {initialsOf(student.fullName)} &middot; {student.fullName || "My performance"}
+                  Your Marks of Exam
                 </h6>
                 <div className="d-flex gap-2">
                   <button
@@ -383,28 +358,16 @@ function StudentResult() {
                 ))}
               </div>
 
-              {/* ================= RESULTS, GROUPED BY SUBJECT ================= */}
-              {allItems.length === 0 ? (
+              {/* The per-subject results cards that used to sit here have been
+                  removed: they listed exactly the same marks the Detailed
+                  Assessment Table below already shows, so every mark appeared
+                  twice on the page. The empty state is kept, since with the
+                  cards gone nothing else tells a student why the page is bare. */}
+              {allItems.length === 0 && (
                 <div className="text-center py-5 rounded-4 mb-4" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
                   <JournalText size={40} color={t.textFaint} className="mb-3" />
                   <h6 className="fw-bold mb-1" style={{ color: t.text }}>No results yet</h6>
-                  <small style={{ color: t.textMuted }}>Results will appear here once you complete a quiz or a teacher enters an assessment mark.</small>
-                </div>
-              ) : (
-                <div className="row g-3 mb-4">
-                  {Object.entries(bySubject).map(([subject, items]) => (
-                    <div className="col-md-6" key={subject}>
-                      <div className="rounded-4 p-4 h-100" style={{ background: t.surface, border: `1px solid ${t.border}` }}>
-                        <div className="d-flex align-items-center gap-2 mb-2">
-                          <BookFill size={14} color={COLORS.primary} />
-                          <h6 className="fw-bold mb-0" style={{ color: t.text }}>{subject}</h6>
-                        </div>
-                        {items.map((item) => (
-                          <ResultRow key={item.id} item={item} showDelete />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                  <small style={{ color: t.textMuted }}>Exam marks appear here once a teacher enters them. Quiz results are on the Quiz Results page.</small>
                 </div>
               )}
 
@@ -421,7 +384,13 @@ function StudentResult() {
                     <h6 className="fw-bold mb-0" style={{ color: t.text }}>Monthly Summary</h6>
                   </div>
 
-                  <div className="d-flex flex-column gap-2">
+                  {/* Caps the accordion's height so a long history scrolls
+                      inside the card. og-scroll is the shared thin scrollbar
+                      defined in index.css. */}
+                  <div
+                    className={`d-flex flex-column gap-2 og-scroll${darkMode ? " og-scroll-dark" : ""}`}
+                    style={{ maxHeight: 420, overflowY: "auto", paddingRight: 4 }}
+                  >
                     {monthly.map((bucket) => {
                       const key = `${bucket.year}-${bucket.month}-${bucket.subject}`;
                       const isOpen = expandedMonths.has(key);
@@ -430,7 +399,12 @@ function StudentResult() {
                         .slice()
                         .sort((a, b) => new Date(a.date) - new Date(b.date));
                       return (
-                        <div key={key} className="rounded-4" style={{ border: `1px solid ${t.border}`, overflow: "hidden" }}>
+                        // flexShrink: 0 matters here — the wrapper above is a
+                        // flex column with a capped height, and flex children
+                        // shrink by default. Without it the accordion rows
+                        // squashed to fit 420px instead of overflowing, so the
+                        // container never scrolled and no scrollbar appeared.
+                        <div key={key} className="rounded-4" style={{ border: `1px solid ${t.border}`, overflow: "hidden", flexShrink: 0 }}>
                           <button
                             className="btn w-100 border-0 d-flex align-items-center justify-content-between flex-wrap gap-2"
                             style={{ background: isOpen ? t.surfaceSoft : "transparent", padding: "14px 16px", borderRadius: 0 }}
@@ -509,7 +483,12 @@ function StudentResult() {
                     <ClipboardDataFill size={16} color={COLORS.navy} />
                     <h6 className="fw-bold mb-0" style={{ color: t.text }}>Detailed Assessment Table</h6>
                   </div>
-                  <div className="table-responsive">
+                  {/* Scrolls vertically once there are many rows, and keeps
+                      the existing horizontal scroll on narrow screens. */}
+                  <div
+                    className={`table-responsive og-scroll${darkMode ? " og-scroll-dark" : ""}`}
+                    style={{ maxHeight: 420, overflowY: "auto" }}
+                  >
                     <table className="table align-middle mb-0" style={{ fontSize: 12.5 }}>
                       <thead>
                         <tr style={{ borderBottom: `2px solid ${t.border}` }}>

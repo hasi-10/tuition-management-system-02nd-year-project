@@ -28,7 +28,10 @@ const {
       profile.phone = phone;
       profile.grade = grade;
       profile.classType = classType || null;
-      profile.profileImage = profileImage;
+      // Only overwrite when the caller actually sent one. Assigning
+      // unconditionally meant any save that omitted the field (a partial
+      // form post) wiped the student's uploaded photo.
+      if (profileImage !== undefined) profile.profileImage = profileImage;
       // Only overwrite when the caller actually sent one, so a form that
       // doesn't include the field can never blank an existing address.
       if (address !== undefined) profile.address = address;

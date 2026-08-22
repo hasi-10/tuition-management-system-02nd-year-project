@@ -6,6 +6,8 @@ const Enrollment = require("../../models/Enrollment/enrollment");
 const User = require("../../models/User");
 const upload = require("../../middleware/upload");
 const { requireAuth } = require("../../middleware/auth");
+const { handlePhotoUpload } = require("../../middleware/profilePhotoUpload");
+const { uploadProfilePhoto } = require("../../utils/profilePhotoStorage");
 const { isALBatch, batchYearOf } = require("../../utils/classLevels");
 const { syncCoursesForTeacher } = require("../../utils/courseSync");
 const {
@@ -129,17 +131,85 @@ router.post("/:teacherId/google/disconnect", async (req, res) => {
 // =========================
 // UPLOAD PROFILE IMAGE
 // =========================
-router.post("/upload", upload.single("profileImage"), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ message: "No file uploaded" });
-    }
+// Stores to Google Drive (Phase 1). Mirrors the student route in
+// routes/StudentProfile.js — same middleware, same helper, same metadata — so
+// the two roles can never drift apart.
+//
+// AUTHORIZATION: previously unauthenticated, but it also could not modify any
+// record. Now that it writes to a Teacher document it must know whose, and who
+// is allowed to. An admin may upload for any teacher (the Admin > Edit Teacher
+// modal does exactly this); a teacher may only replace their own photo. That
+// matches who can already edit a teacher's details in the UI today — no new
+// access is granted, and none is removed.
+router.post(
+  "/upload",
+  requireAuth,
+  handlePhotoUpload("profileImage"),
+  async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ success: false, message: "No file uploaded" });
+      }
 
-    res.json({ success: true, image: req.file.filename });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
+      const requestedId = req.body.teacherId || req.query.teacherId || null;
+
+      // A teacher's own record is found from the token, so the common case
+      // needs no id from the client at all.
+      let teacher = null;
+      if (req.user.role === "teacher") {
+        teacher = await Teacher.findOne({ userId: req.user.id });
+        if (teacher && requestedId && String(teacher._id) !== String(requestedId)) {
+          return res.status(403).json({
+            success: false,
+            message: "You can only change your own profile photo.",
+          });
+        }
+      } else if (req.user.role === "admin") {
+        if (!requestedId) {
+          return res.status(400).json({
+            success: false,
+            message: "teacherId is required when an admin uploads a photo.",
+          });
+        }
+        teacher = await Teacher.findById(requestedId);
+      } else {
+        return res.status(403).json({
+          success: false,
+          message: "You do not have access to this resource.",
+        });
+      }
+
+      if (!teacher) {
+        return res.status(404).json({ success: false, message: "No such teacher." });
+      }
+
+      const { profileImageFile, driveFileName } = await uploadProfilePhoto({
+        buffer: req.file.buffer,
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        role: "teacher",
+        recordId: teacher._id,
+        uploadedBy: req.user.id,
+      });
+
+      // updateOne rather than teacher.save(), for the same reason as the
+      // student route: save() revalidates the whole document, so an older
+      // record missing an unrelated required field would reject a photo upload.
+      await Teacher.updateOne(
+        { _id: teacher._id },
+        { $set: { profileImageFile, profileImage: driveFileName } }
+      );
+
+      return res.json({ success: true, image: driveFileName, storageProvider: "drive" });
+    } catch (err) {
+      console.log("[teachers/upload]", err.message);
+      return res.status(502).json({
+        success: false,
+        message: "Unable to upload the photo to Google Drive. Please try again.",
+      });
+    }
   }
-});
+);
 
 // =========================
 // NOTIFICATION PREFERENCES

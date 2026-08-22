@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
+import API from "../../services/api";
 import {
   XLg,
   PersonBadgeFill,
@@ -7,6 +8,7 @@ import {
   CameraFill,
 } from "react-bootstrap-icons";
 import GradeMultiPicker from "../GradeMultiPicker";
+import { teacherPhotoUrl } from "../../utils/fileUrls";
 
 const COLORS = {
   primary: "#FF9204",
@@ -123,7 +125,12 @@ function AdminEditTeacherModal({ teacherId, darkMode, onClose, onUpdated }) {
       if (newImageFile) {
         const formData = new FormData();
         formData.append("profileImage", newImageFile);
-        const uploadRes = await axios.post("http://localhost:5000/api/teachers/upload", formData);
+        // teacherId is required here: an admin is uploading on someone else's
+        // behalf, so the route cannot infer the target from the token as it
+        // does for a teacher editing their own profile. Sent through the shared
+        // API instance, which attaches the admin's JWT.
+        formData.append("teacherId", teacherId);
+        const uploadRes = await API.post("/teachers/upload", formData);
         profileImage = uploadRes.data.image;
       }
 
@@ -177,11 +184,9 @@ function AdminEditTeacherModal({ teacherId, darkMode, onClose, onUpdated }) {
     </div>
   );
 
-  const imageSrc = newImageFile
-    ? URL.createObjectURL(newImageFile)
-    : teacher.profileImage
-    ? `http://localhost:5000/uploads/${teacher.profileImage}`
-    : "https://cdn-icons-png.flaticon.com/512/3135/3135715.png";
+  const imageSrc =
+    (newImageFile ? URL.createObjectURL(newImageFile) : teacherPhotoUrl(teacher)) ||
+    "https://cdn-icons-png.flaticon.com/512/3135/3135715.png";
 
   return (
     <div

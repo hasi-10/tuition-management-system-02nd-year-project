@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import TeacherSidebar from "../../components/Teacher/TeacherSidebar";
 import TeacherTopNavbar from "../../components/Teacher/TeacherTopNavbar";
 import EditQuizModal from "./EditQuiz";
@@ -17,7 +17,7 @@ import {
 } from "react-bootstrap-icons";
 
 import API from "../../services/api";
-import { isALBatch } from "../../utils/classLevels";
+import { isALBatch, formatGradeLabel, formatClassLabel } from "../../utils/classLevels";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Orange is reserved for the single headline stat and the "Create quiz"
@@ -40,6 +40,14 @@ function QuizManagement() {
   const [teacher, setTeacher] = useState(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
+
+  // The Dashboard's "Create quiz" quick action lands here with this flag so
+  // the popup opens straight away, instead of the teacher having to find the
+  // button again after being redirected.
+  const location = useLocation();
+  useEffect(() => {
+    if (location.state?.openCreate) setShowCreateModal(true);
+  }, [location.state]);
   const [editingQuizId, setEditingQuizId] = useState(null);
   const [quizMeta, setQuizMeta] = useState({
     title: "",
@@ -119,7 +127,10 @@ function QuizManagement() {
     setSelectedClassType(classType);
   };
 
-  const selectedGradeLabel = isALBatch(selectedGrade) ? selectedGrade : `Grade ${selectedGrade}`;
+  // formatGradeLabel handles the A/L-batch case AND collapses values that are
+  // already stored as "Grade 10" (or even "Grade Grade 10"), which is what
+  // produced the doubled "Grade Grade" labels in the UI.
+  const selectedGradeLabel = formatGradeLabel(selectedGrade);
   const selectedGradeDisplay = selectedClassType
     ? `${selectedGradeLabel} – ${selectedClassType}`
     : selectedGradeLabel;
@@ -135,7 +146,30 @@ function QuizManagement() {
     setQuizMeta({ ...quizMeta, [e.target.name]: e.target.value });
   };
 
+  // Every class this teacher teaches, as one flat list for the popup's
+  // picker: O/L grades from grades[], plus one entry per A/L batch and class
+  // type. Same two sources the grade chips above are built from.
+  const classOptions = [
+    ...(teacher?.grades || []).map((g) => ({
+      value: `${g}|`,
+      label: formatGradeLabel(g),
+    })),
+    ...(teacher?.alBatches || []).flatMap((b) =>
+      (b.classTypes || []).map((ct) => ({
+        value: `${b.batchYear} A/L Batch|${ct}`,
+        label: `${b.batchYear} A/L Batch – ${ct}`,
+      }))
+    ),
+  ];
+
   const handleContinueToBuilder = () => {
+    // A quiz with no grade is saved but matches no student, so this is
+    // required rather than merely defaulted.
+    if (!selectedGrade) {
+      alert("Please choose the class this quiz is for.");
+      return;
+    }
+
     if (!quizMeta.title || !quizMeta.duration || !quizMeta.dueDate) {
       alert("Please fill in all fields");
       return;
@@ -226,7 +260,7 @@ function QuizManagement() {
         {/* Main */}
         <div className="col">
           <TeacherTopNavbar
-            title="Quiz management"
+            title="Quiz management"
           />
 
           <div className="p-4">
@@ -296,7 +330,7 @@ function QuizManagement() {
                       }}
                       onClick={() => handleGradeSelect(grade)}
                     >
-                      Grade {grade}
+                      {formatGradeLabel(grade)}
                     </button>
                   );
                 })}
@@ -391,7 +425,7 @@ function QuizManagement() {
                           className="rounded-pill px-3 py-1 fw-bold"
                           style={{ background: t.surfaceSoft, color: t.textMuted, fontSize: "10.5px" }}
                         >
-                          {quiz.grade}
+                          {formatClassLabel(quiz.grade, quiz.classType)}
                         </span>
                       </div>
                       <div style={{ fontSize: "13px", color: t.textMuted }}>
@@ -542,7 +576,7 @@ function QuizManagement() {
                   Create quiz
                 </h6>
                 <small style={{ color: t.textMuted }}>
-                  {selectedGradeDisplay} &middot; {teacher?.subject}
+                  {selectedGrade ? `${selectedGradeDisplay} · ` : ""}{teacher?.subject}
                 </small>
               </div>
               <button
@@ -561,6 +595,34 @@ function QuizManagement() {
             </div>
 
             <div className="p-4">
+              {/* Class picker.
+                  The grade used to come only from the chips on the page
+                  behind this popup, so opening it from the Dashboard quick
+                  action (where no chip has been clicked) produced a quiz with
+                  an EMPTY grade — "Grade :" blank on the builder, and a saved
+                  quiz no student's grade filter could ever match. Choosing the
+                  class here makes the popup self-contained for both entry
+                  points. */}
+              <div className="mb-3">
+                <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
+                  Class
+                </label>
+                <select
+                  className="form-select rounded-pill"
+                  value={`${selectedGrade}|${selectedClassType || ""}`}
+                  onChange={(e) => {
+                    const [g, ct] = e.target.value.split("|");
+                    handleGradeSelect(g, ct || null);
+                  }}
+                  style={{ background: t.surfaceSoft, color: t.text, border: `1px solid ${t.border}` }}
+                >
+                  <option value="|">Select a class…</option>
+                  {classOptions.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+
               <div className="mb-3">
                 <label className="fw-bold mb-2 d-block" style={{ fontSize: "13px", color: t.text }}>
                   Quiz title

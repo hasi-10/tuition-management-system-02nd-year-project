@@ -66,9 +66,31 @@ const studentProfileSchema = new mongoose.Schema(
       systemAnnouncements: { type: Boolean, default: true },
     },
 
+    // The historical field: a bare filename in backend/uploads/. KEPT and
+    // still written, so every existing reader (top bar, dropdowns, admin
+    // lists) keeps working untouched during the Google Drive migration.
     profileImage: {
       type: String,
       default: "",
+    },
+
+    // Google Drive metadata for the same photo. Populated only once the photo
+    // actually moves to Drive (Phase 1); storageProvider is what decides how it
+    // is served, so a document without this block behaves exactly as it always
+    // has — the plain profileImage filename above.
+    profileImageFile: {
+      storageProvider: {
+        type: String,
+        enum: ["local", "drive"],
+        default: "local",
+      },
+      // The only value needed to fetch or delete the Drive file.
+      driveFileId: { type: String, default: "" },
+      fileName: { type: String, default: "" },
+      mimeType: { type: String, default: "" },
+      fileSize: { type: Number, default: 0 },
+      uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      uploadedAt: { type: Date, default: null },
     },
   },
   {

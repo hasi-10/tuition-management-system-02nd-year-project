@@ -16,6 +16,7 @@ import {
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 import API from "../../services/api";
+import { requestAttachmentUrl } from "../../utils/fileUrls";
 
 const COLORS = {
   primary: "#FF9204",
@@ -486,7 +487,7 @@ function AdminRequests() {
 
               {viewingRequest.attachment && (
                 <a
-                  href={`http://localhost:5000/uploads/${viewingRequest.attachment}`}
+                  href={requestAttachmentUrl(viewingRequest)}
                   target="_blank"
                   rel="noreferrer"
                   className="d-inline-flex align-items-center gap-2 mb-3"

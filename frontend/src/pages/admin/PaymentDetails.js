@@ -7,7 +7,6 @@ import { useParams } from "react-router-dom";
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 
-import slip from "../../assets/payment-slip.jpg";
 import { BankSlipThumbnail, BankSlipModal } from "../../components/BankSlipViewer";
 
 function PaymentDetails() {
@@ -257,8 +256,8 @@ function PaymentDetails() {
                         behaviour as the Admin Payments panel. */}
                     <div className="text-center">
                       <BankSlipThumbnail
+                        paymentId={payment._id}
                         slipImage={payment.slipImage}
-                        fallbackSrc={slip}
                         missing={slipMissing}
                         onMissing={() => setSlipMissing(true)}
                         onOpen={() => setZoomedSlip(true)}
@@ -449,8 +448,8 @@ function PaymentDetails() {
       {/* Shared full-screen popup — identical on Admin Payments and the
           Teacher payment modal. */}
       <BankSlipModal
+        paymentId={payment._id}
         slipImage={payment.slipImage}
-        fallbackSrc={slip}
         open={!!zoomedSlip}
         onClose={() => setZoomedSlip(null)}
         darkMode={darkMode}

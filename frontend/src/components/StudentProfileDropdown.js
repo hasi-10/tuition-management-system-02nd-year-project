@@ -3,11 +3,19 @@ import { useNavigate } from "react-router-dom";
 import { ChevronDown } from "react-bootstrap-icons";
 import profile from "../assets/profile.png";
 import StudentProfileModal from "../pages/StudentProfile";
+import { studentPhotoUrl } from "../utils/fileUrls";
 
 function StudentProfileDropdown({
   fullName,
   profileImage,
+  // The whole student record, when the caller has it. Preferred over the bare
+  // `profileImage` filename because a photo stored on Google Drive has no local
+  // file behind its name — only the record identifies it, and the backend
+  // resolver is what turns that into the right bytes. `profileImage` is still
+  // accepted so a caller that only has the filename keeps working.
+  person = null,
 }) {
+  const avatar = studentPhotoUrl(person || profileImage);
   const navigate = useNavigate();
 
   const [showMenu, setShowMenu] = useState(false);
@@ -22,9 +30,7 @@ function StudentProfileDropdown({
     >
       <img
         src={
-          profileImage
-            ? `http://localhost:5000/uploads/${profileImage}`
-            : profile
+          avatar || profile
         }
         alt="profile"
         style={{
@@ -72,9 +78,7 @@ function StudentProfileDropdown({
 
             <img
               src={
-                profileImage
-                  ? `http://localhost:5000/uploads/${profileImage}`
-                  : profile
+                avatar || profile
               }
               alt="profile"
               className="rounded-circle mb-2"

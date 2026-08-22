@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import axios from "axios";
 import jsPDF from "jspdf";
+import pdfSafe, { pdfSafeRows } from "../../utils/pdfText";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
 import {
@@ -240,14 +241,15 @@ function TeacherAttendance() {
       ["Teacher", classInfo.teacherName || "—"],
       ["Date", formatDateForFilename(classInfo.date)],
     ].forEach(([label, value]) => {
-      doc.text(`${label}: ${value}`, 14, y);
+      doc.text(pdfSafe(`${label}: ${value}`), 14, y);
       y += 6;
     });
 
     autoTable(doc, {
       startY: y + 4,
       head: [tableHead],
-      body: tableBody,
+      // Guards against an emoji in a student name producing mojibake.
+      body: pdfSafeRows(tableBody),
       headStyles: { fillColor: [0, 24, 69] },
       styles: { fontSize: 9 },
     });

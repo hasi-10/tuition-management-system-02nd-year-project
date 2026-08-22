@@ -15,6 +15,7 @@ const { filterStudentsByPreference } = require("../utils/notificationPreferences
 // imports these exact same functions. Neither controller knows anything
 // about Drive beyond this import.
 const googleDriveService = require("../services/googleDriveService");
+const driveStorage = require("../utils/driveStorage");
 
 // Printed-material cover images live here — the same local uploads/ folder
 // and public /uploads/<file> static route teacher profile photos already
@@ -96,19 +97,32 @@ const uploadStudyMaterial = async (req, res) => {
     // path, so path traversal is impossible.
     const materialId = new mongoose.Types.ObjectId();
 
-    // The digital PDF still goes to Google Drive, exactly as before — only
-    // present for materials that actually have one.
+    // The digital PDF goes to Google Drive — only present for materials that
+    // actually have one.
+    //
+    // Phase 7: into the centralized "Study Materials/PDFs" folder rather than
+    // a folder per teacher. Materials already sitting under
+    // "Study Materials/<teacherId>/" are left exactly where they are — they
+    // are on Drive and working, and Phase 9 verifies them rather than moving
+    // live data for no functional gain.
     let uploaded = null;
     if (req.file) {
       try {
-        uploaded = await googleDriveService.uploadFile({
+        const stored = await driveStorage.storeFile({
           buffer: req.file.buffer,
           originalName: req.file.originalname,
           mimeType: req.file.mimetype,
-          folderSegments: ["Study Materials", String(teacherId)],
-          recordId: String(materialId),
-          appProperties: { kind: "study-material", teacherId, courseId, materialId },
+          folder: "studyMaterialPdfs",
+          ownerId: teacherId,
+          recordId: materialId,
+          kind: "study-material-pdf",
         });
+        uploaded = {
+          fileId: stored.fileId,
+          fileName: stored.fileName,
+          logicalPath: `Study Materials/PDFs/${stored.fileName}`,
+          folderId: "",
+        };
       } catch (driveErr) {
         console.log("Drive upload error:", driveErr);
         return res.status(502).json({
@@ -118,8 +132,31 @@ const uploadStudyMaterial = async (req, res) => {
       }
     }
 
-    // The cover image goes to the LOCAL uploads/ folder — never Drive.
-    const coverImage = req.coverImageFile ? saveCoverImage(req.coverImageFile) : "";
+    // Phase 3: the cover image goes to Google Drive (Study Materials/Covers),
+    // not the local uploads/ folder. Uploaded and verified before the record
+    // is created, so a Drive failure never leaves a material pointing at a
+    // cover that does not exist.
+    let coverStored = null;
+    if (req.coverImageFile) {
+      try {
+        coverStored = await driveStorage.storeFile({
+          buffer: req.coverImageFile.buffer,
+          originalName: req.coverImageFile.originalname,
+          mimeType: req.coverImageFile.mimetype,
+          folder: "studyMaterialCovers",
+          ownerId: teacherId,
+          recordId: materialId,
+          kind: "study-material-cover",
+        });
+      } catch (coverErr) {
+        console.log("Drive cover upload error:", coverErr.message);
+        return res.status(502).json({
+          success: false,
+          message: "Unable to upload the cover image to Google Drive. Please try again.",
+        });
+      }
+    }
+    const coverImage = coverStored ? coverStored.fileName : "";
 
     const material = await StudyMaterial.create({
       _id: materialId,
@@ -144,6 +181,7 @@ const uploadStudyMaterial = async (req, res) => {
       mimeType: req.file ? req.file.mimetype : "",
       fileSize: req.file ? req.file.size : 0,
       coverImage,
+      ...(coverStored ? { coverImageFile: coverStored.meta } : {}),
       // Coerced here because multipart form fields always arrive as strings;
       // anything non-numeric falls back to 0 ("no price shown").
       price: Number(price) > 0 ? Number(price) : 0,
@@ -190,9 +228,34 @@ const uploadStudyMaterial = async (req, res) => {
 // reaches here) and the teacher/admin viewing their own course's list
 // (no studentId query param, so the gate passed through untouched).
 // =================================
+// This one endpoint feeds two different student pages, which want opposite
+// halves of the same list:
+//
+//   Study Materials ("My Class Tutes" / "Submit Your Answer") -> real lessons
+//   Order Material                                            -> printed copies
+//
+// ?withFile=true returns only materials that actually have a lesson file, i.e.
+// it drops the printed-copy-ONLY entries created on the Add Orders page. Those
+// carry no pdfUrl and no driveFileId, so listing them under My Class Tutes gave
+// the student nothing to open and a "Submit Your Answer" action with no paper
+// to answer.
+//
+// It is opt-in so the default response is byte-for-byte what it always was and
+// Order Material (which filters for hasPrintedVersion) is unaffected. A lesson
+// that has a file AND offers a printed copy is a real lesson, so it is kept —
+// the test is "has a file", not "is not printed".
 const getMaterialsForCourse = async (req, res) => {
   try {
-    const materials = await StudyMaterial.find({ courseId: req.params.courseId }).sort({ createdAt: -1 });
+    const query = { courseId: req.params.courseId };
+
+    if (req.query.withFile === "true") {
+      query.$or = [
+        { pdfUrl: { $nin: ["", null] } },
+        { driveFileId: { $nin: ["", null] } },
+      ];
+    }
+
+    const materials = await StudyMaterial.find(query).sort({ createdAt: -1 });
     res.json({ success: true, data: materials });
   } catch (err) {
     console.log(err);
@@ -293,19 +356,22 @@ const updateStudyMaterial = async (req, res) => {
       // at all.
       let uploaded;
       try {
-        uploaded = await googleDriveService.uploadFile({
+        // Phase 7: replacements also land in "Study Materials/PDFs".
+        const stored = await driveStorage.storeFile({
           buffer: req.file.buffer,
           originalName: req.file.originalname,
           mimeType: req.file.mimetype,
-          folderSegments: ["Study Materials", String(material.teacherId)],
-          recordId: String(material._id),
-          appProperties: {
-            kind: "study-material",
-            teacherId: material.teacherId,
-            courseId: material.courseId,
-            materialId: material._id,
-          },
+          folder: "studyMaterialPdfs",
+          ownerId: material.teacherId,
+          recordId: material._id,
+          kind: "study-material-pdf",
         });
+        uploaded = {
+          fileId: stored.fileId,
+          fileName: stored.fileName,
+          logicalPath: `Study Materials/PDFs/${stored.fileName}`,
+          folderId: "",
+        };
       } catch (driveErr) {
         console.log("Drive upload error:", driveErr);
         return res.status(502).json({
@@ -314,11 +380,15 @@ const updateStudyMaterial = async (req, res) => {
         });
       }
 
+      // The superseded file. A previous DRIVE copy is deleted, as before, so
+      // replacing a PDF does not accumulate orphans on Drive.
+      //
+      // A previous LOCAL file is now deliberately KEPT. During the migration
+      // every local file is a backup copy, and this line used to delete the
+      // very file a record had just been migrated from. Removing local
+      // backups is Phase 11, on explicit approval.
       if (material.storageProvider === "drive" && material.driveFileId) {
         await googleDriveService.deleteFile(material.driveFileId);
-      } else if (material.pdfUrl) {
-        const oldPath = path.join(MATERIALS_DIR, path.basename(material.pdfUrl));
-        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
       }
 
       material.pdfUrl = uploaded.fileId;
@@ -332,13 +402,32 @@ const updateStudyMaterial = async (req, res) => {
       material.fileSize = req.file.size;
     }
 
-    // Replacing / adding the cover image — written to the local uploads/
-    // folder, never Drive. The old file is only removed once the new one is
-    // safely on disk.
+    // Replacing / adding the cover image — Phase 3 sends it to Google Drive.
+    //
+    // The previous cover is deliberately NOT deleted any more. During the
+    // migration local files are backups: removeCoverImage() would have deleted
+    // the very local file this material was just migrated from, and no Drive
+    // file is ever deleted here either. Cleanup is Phase 11, on approval.
     if (req.coverImageFile) {
-      const previous = material.coverImage;
-      material.coverImage = saveCoverImage(req.coverImageFile);
-      removeCoverImage(previous);
+      try {
+        const stored = await driveStorage.storeFile({
+          buffer: req.coverImageFile.buffer,
+          originalName: req.coverImageFile.originalname,
+          mimeType: req.coverImageFile.mimetype,
+          folder: "studyMaterialCovers",
+          ownerId: material.teacherId || material._id,
+          recordId: material._id,
+          kind: "study-material-cover",
+        });
+        material.coverImageFile = stored.meta;
+        material.coverImage = stored.fileName;
+      } catch (coverErr) {
+        console.log("Drive cover upload error:", coverErr.message);
+        return res.status(502).json({
+          success: false,
+          message: "Unable to upload the cover image to Google Drive. Please try again.",
+        });
+      }
     }
 
     await material.save();
@@ -383,9 +472,18 @@ const deleteStudyMaterial = async (req, res) => {
       if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     }
 
-    // The cover image is a separate local file — remove it too, so a
-    // deleted material doesn't leave an orphaned thumbnail behind.
-    removeCoverImage(material.coverImage);
+    // The cover image is a separate file — removed too, so a deleted material
+    // doesn't leave an orphaned thumbnail behind.
+    //
+    // Once a cover is on Drive, its Drive copy is what gets deleted (mirroring
+    // how the lesson PDF is handled a few lines above) and the LOCAL file is
+    // deliberately left alone: during the migration that local file is the
+    // backup copy, and deleting backups is Phase 11, on explicit approval.
+    if (material.coverImageFile?.storageProvider === "drive" && material.coverImageFile.driveFileId) {
+      await googleDriveService.deleteFile(material.coverImageFile.driveFileId);
+    } else {
+      removeCoverImage(material.coverImage);
+    }
 
     res.json({ success: true, message: "Study material deleted successfully" });
   } catch (err) {

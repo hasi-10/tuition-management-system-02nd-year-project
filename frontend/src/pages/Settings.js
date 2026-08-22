@@ -8,6 +8,7 @@ import { Bell, PersonBadge, Sliders, Camera } from "react-bootstrap-icons";
 
 import profile from "../assets/profile.png";
 import StudentProfileDropdown from "../components/StudentProfileDropdown";
+import { studentPhotoUrl } from "../utils/fileUrls";
 
 // Brand palette — only these four colors are used anywhere in this file.
 // Everything else (tints, muted text, dark-mode surfaces) is derived from
@@ -125,11 +126,20 @@ function Settings() {
       const data = new FormData();
       data.append("profileImage", selectedImage);
       const res = await API.post("/profile/upload", data);
-      setFormData((prev) => ({
-        ...prev,
-        profileImage: res.data.image,
-      }));
-      if (res.data.image) localStorage.setItem("studentProfileImage", res.data.image);
+      const image = res.data.image;
+
+      const next = { ...formData, profileImage: image };
+      setFormData(next);
+      if (image) localStorage.setItem("studentProfileImage", image);
+
+      // Persist it straight away. Uploading only stored the FILE and updated
+      // this form's local state — the profile document was not touched until
+      // the user separately pressed Save, so a photo uploaded on its own was
+      // lost on reload and never appeared in the top bar.
+      if (image && next.email) {
+        await API.post("/profile", next);
+      }
+
       alert("Photo uploaded successfully!");
     } catch (error) {
       console.log(error);
@@ -255,7 +265,7 @@ function Settings() {
             <Bell size={22} className="me-4" color={t.textMuted} />
             <StudentProfileDropdown
               fullName={formData.fullName}
-              profileImage={formData.profileImage}
+              person={formData}
             />
           </div>
         </div>
@@ -449,11 +459,7 @@ function Settings() {
                 >
                   <div className="position-relative d-inline-block mb-3">
                     <img
-                      src={
-                        formData.profileImage
-                          ? `http://localhost:5000/uploads/${formData.profileImage}`
-                          : profile
-                      }
+                      src={studentPhotoUrl(formData) || profile}
                       alt="profile"
                       className="rounded-circle"
                       style={{

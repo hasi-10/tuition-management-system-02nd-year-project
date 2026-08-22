@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { XLg, PersonCircle } from "react-bootstrap-icons";
 import API from "../services/api";
 import profile from "../assets/profile.png";
+import { studentPhotoUrl } from "../utils/fileUrls";
 
 const COLORS = {
   primary: "#FF9204",
@@ -123,11 +124,7 @@ function StudentProfileModal({ show, onClose }) {
           </button>
 
           <img
-            src={
-              formData.profileImage
-                ? `http://localhost:5000/uploads/${formData.profileImage}`
-                : profile
-            }
+            src={studentPhotoUrl(formData) || profile}
             alt="profile"
             className="rounded-circle mb-3"
             style={{ width: "96px", height: "96px", objectFit: "cover" }}

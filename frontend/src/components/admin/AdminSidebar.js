@@ -6,12 +6,14 @@ import {
   PersonVideo,
   Calendar3,
   CameraVideo,
+  CameraVideoFill,
   CalendarCheckFill,
   ClipboardDataFill,
   CreditCardFill,
   FolderFill,
   Truck,
   ChatSquareTextFill,
+  ChatLeftTextFill,
   FileBarGraphFill,
   JournalCheck,
   PatchQuestionFill,
@@ -21,7 +23,6 @@ import {
   ChevronLeft,
   ChevronRight,
   BoxSeam,
-  TelephoneFill,
 } from "react-bootstrap-icons";
 import logo from "../../assets/image-removebg-preview.png";
 
@@ -60,6 +61,7 @@ function AdminSidebar() {
         { key: "teachers", label: "Manage Teachers", Icon: PersonVideo, activePath: "/adminteachers", onClick: () => navigate("/adminteachers") },
         { key: "timetable", label: "Class Timetable", Icon: Calendar3, activePath: "/admin-class-timetable", onClick: () => navigate("/admin-class-timetable") },
         { key: "online", label: "Online Classes", Icon: CameraVideo, activePath: "/admin-online-classes", onClick: () => navigate("/admin-online-classes") },
+        { key: "class-recordings", label: "Class Recordings", Icon: CameraVideoFill, activePath: "/admin-class-recordings", onClick: () => navigate("/admin-class-recordings") },
         { key: "create-quiz", label: "Create Quiz", Icon: PatchQuestionFill, activePath: "/admin-create-quiz", onClick: () => navigate("/admin-create-quiz") },
         { key: "attendance-management", label: "Attendance Records", Icon: ClipboardDataFill, activePath: "/admin-attendance", onClick: () => navigate("/admin-attendance") },
       ],
@@ -68,14 +70,23 @@ function AdminSidebar() {
       label: "Account",
       items: [
         { key: "payments", label: "Payments", Icon: CreditCardFill, activePath: "/adminpayments", onClick: () => navigate("/adminpayments") },
-        { key: "material", label: "Study Materials", Icon: FolderFill, activePath: "/admin-study-materials", onClick: () => navigate("/admin-study-materials") },
-        { key: "order-material", label: "Order Material", Icon: BoxSeam, activePath: "/order-material", onClick: () => navigate("/order-material") },
+        { key: "material", label: "Upload Tutes", Icon: FolderFill, activePath: "/admin-study-materials", onClick: () => navigate("/admin-study-materials") },
+        { key: "order-material", label: "Add Orders", Icon: BoxSeam, activePath: "/order-material", onClick: () => navigate("/order-material") },
         { key: "delivery", label: "Delivery Tracking", Icon: Truck, activePath: "/admin-delivery-tracking", onClick: () => navigate("/admin-delivery-tracking") },
         { key: "requests", label: "Request Management", Icon: ChatSquareTextFill, activePath: "/admin-requests", onClick: () => navigate("/admin-requests") },
-        { key: "reports", label: "Payment Reports", Icon: FileBarGraphFill, activePath: "/admin-reports", onClick: () => navigate("/admin-reports") },
+        // Messages RECEIVED from the Home page contact form — read only.
+        // Sits next to Request Management (the other inbox-style screen) and
+        // deliberately ABOVE the scroll fold: at the end of the list it was
+        // ~170px below the visible area and effectively undiscoverable.
+        // Distinct from "Contact Us", which edits the details shown on the
+        // public page rather than showing what visitors sent.
+        { key: "messages", label: "Messages", Icon: ChatLeftTextFill, activePath: "/admin-messages", onClick: () => navigate("/admin-messages") },
+        // Points at the real report generator. "/admin-reports" was a mock page
+        // (hardcoded student-growth and attendance charts, fake report list)
+        // with no payment filtering at all.
+        { key: "reports", label: "Payment Reports", Icon: FileBarGraphFill, activePath: "/admin-payment-reports", onClick: () => navigate("/admin-payment-reports") },
         { key: "assessments", label: "Results Management", Icon: JournalCheck, activePath: "/admin-assessments", onClick: () => navigate("/admin-assessments") },
         { key: "profile", label: "My Profile", Icon: PersonCircle, activePath: "/admin-profile", onClick: () => navigate("/admin-profile") },
-        { key: "contact-info", label: "Contact Us", Icon: TelephoneFill, activePath: "/admin-contact-info", onClick: () => navigate("/admin-contact-info") },
         { key: "settings", label: "Settings", Icon: Gear, activePath: "/admin-settings", onClick: () => navigate("/admin-settings") },
       ],
     },
@@ -181,7 +192,17 @@ function AdminSidebar() {
         )}
 
         {/* NAV GROUPS */}
-        <div className="og-as-navgroups" style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "0 12px" }}>
+        {/* minHeight: 0 is required, not cosmetic. A flex item defaults to
+            min-height: auto, so this list refused to shrink below its own
+            content height and overflowed the column instead of scrolling —
+            which pushed the last entries (Messages, Contact Us, Settings)
+            underneath the pinned Logout button, where they were invisible and
+            unclickable. With minHeight: 0 the list scrolls as intended and
+            every entry stays reachable however long the menu grows. */}
+        <div
+          className="og-as-navgroups"
+          style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "0 12px" }}
+        >
           {GROUPS.map((group) => (
             <div key={group.label}>
               {group.items.map(({ key, label, Icon, activePath, onClick }) => {

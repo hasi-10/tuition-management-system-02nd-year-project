@@ -25,6 +25,55 @@ const PREFERENCE_KEYS = [
 ];
 
 /**
+ * Finds the StudentProfile rows for a set of student User ids, matching on
+ * `userId` OR on the account's email address.
+ *
+ * WHY THE EMAIL FALLBACK EXISTS
+ * A notification is addressed by User id, and these preferences live on
+ * StudentProfile — which links back with `userId`. But a number of existing
+ * StudentProfile documents predate that field and have no userId at all. For
+ * those students a userId-only lookup matched NOTHING, so they were never
+ * found in the opted-out set and kept receiving every notification and email
+ * no matter what they turned off in Settings. The settings saved (the save
+ * path keys on email), they just could never be enforced.
+ *
+ * The Settings page writes by email and the profile always carries one, so
+ * resolving each User id to its email and matching on either field closes
+ * that gap without depending on the data being repaired first.
+ *
+ * @returns Array<{ prefs, id }> where `id` is the User id the caller passed.
+ */
+async function findProfilesForUserIds(ids, extraMatch, projection) {
+  const User = require("../models/User");
+
+  // One query for the whole list, same as everything else here.
+  const users = await User.find({ _id: { $in: ids } }, { email: 1 }).lean();
+
+  const emailToId = new Map();
+  users.forEach((u) => {
+    if (u.email) emailToId.set(String(u.email).trim().toLowerCase(), String(u._id));
+  });
+  const emails = users.map((u) => u.email).filter(Boolean);
+
+  const orClauses = [{ userId: { $in: ids } }];
+  if (emails.length) orClauses.push({ email: { $in: emails } });
+
+  const docs = await StudentProfile.find(
+    { $and: [{ $or: orClauses }, extraMatch] },
+    { userId: 1, email: 1, ...projection }
+  ).lean();
+
+  return docs
+    .map((d) => ({
+      prefs: d.notificationPreferences || {},
+      // Prefer the profile's own userId; fall back to whichever account owns
+      // that email, so the result maps back to the id the caller passed in.
+      id: d.userId ? String(d.userId) : emailToId.get(String(d.email || "").trim().toLowerCase()),
+    }))
+    .filter((x) => x.id);
+}
+
+/**
  * Filters a list of student User ids down to those who still want this kind
  * of notification.
  *
@@ -48,15 +97,13 @@ async function filterStudentsByPreference(studentIds, preferenceKey) {
   // Only profiles that have explicitly opted OUT are fetched. Everyone else —
   // including students with no profile row, and legacy rows missing the field
   // — is left enabled by construction.
-  const optedOut = await StudentProfile.find(
-    {
-      userId: { $in: ids },
-      [`notificationPreferences.${preferenceKey}`]: false,
-    },
-    { userId: 1 }
-  ).lean();
+  const optedOut = await findProfilesForUserIds(
+    ids,
+    { [`notificationPreferences.${preferenceKey}`]: false },
+    { [`notificationPreferences.${preferenceKey}`]: 1 }
+  );
 
-  const blocked = new Set(optedOut.map((p) => String(p.userId)));
+  const blocked = new Set(optedOut.map((p) => p.id));
   return ids.filter((id) => !blocked.has(id));
 }
 
@@ -95,24 +142,23 @@ async function resolveNotificationTargets(studentIds, preferenceKey) {
 
   if (ids.length && PREFERENCE_KEYS.includes(preferenceKey)) {
     // Again, only the profiles that opted out of something are fetched.
-    const optedOut = await StudentProfile.find(
+    const optedOut = await findProfilesForUserIds(
+      ids,
       {
-        userId: { $in: ids },
         $or: [
           { [`notificationPreferences.${preferenceKey}`]: false },
           { "notificationPreferences.emailNotifications": false },
         ],
       },
       {
-        userId: 1,
         [`notificationPreferences.${preferenceKey}`]: 1,
         "notificationPreferences.emailNotifications": 1,
       }
-    ).lean();
+    );
 
     optedOut.forEach((p) => {
-      const prefs = p.notificationPreferences || {};
-      const uid = String(p.userId);
+      const prefs = p.prefs;
+      const uid = p.id;
       if (prefs[preferenceKey] === false) {
         // The event is off entirely — no notification and no email about it.
         noInApp.add(uid);

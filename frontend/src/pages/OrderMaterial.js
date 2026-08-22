@@ -8,6 +8,7 @@ import TeacherSidebar from "../components/Teacher/TeacherSidebar";
 import TeacherTopNavbar from "../components/Teacher/TeacherTopNavbar";
 import AdminSidebar from "../components/admin/AdminSidebar";
 import AdminTopNavbar from "../components/admin/AdminTopNavbar";
+import { materialCoverUrl } from "../utils/fileUrls";
 
 import {
   Search,
@@ -398,11 +399,11 @@ function OrderMaterial() {
       );
     }
 
-    // Served by the existing public /uploads static route — the same place
-    // teacher profile photos come from. No Google Drive involved.
+    // materialCoverUrl resolves this to /uploads for a cover still on local
+    // disk, and to the backend's provider-aware route once it moves to Drive.
     return (
       <img
-        src={`${API_ORIGIN}/uploads/${material.coverImage}`}
+        src={materialCoverUrl(material)}
         alt={material.lessonTitle}
         style={{ height, width: "100%", objectFit: "cover" }}
         onError={() => setBrokenCovers((prev) => new Set(prev).add(material._id))}

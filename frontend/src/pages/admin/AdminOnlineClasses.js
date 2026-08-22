@@ -23,6 +23,7 @@ import {
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 import { getSessionDisplayStatus } from "../../utils/sessionStatus";
+import { uploadedFileUrl } from "../../utils/fileUrls";
 
 const COLORS = {
   primary: "#FF9204",
@@ -134,9 +135,7 @@ function AdminOnlineClasses() {
                   meetingLink: session.meetingLink,
                   rawStatus: session.status,
                   attendees,
-                  recordingUrl: session.recordingUrl
-                    ? `http://localhost:5000/uploads/${session.recordingUrl}`
-                    : null,
+                  recordingUrl: uploadedFileUrl(session.recordingUrl) || null,
                 });
               })
             );

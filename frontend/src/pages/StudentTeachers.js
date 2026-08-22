@@ -4,6 +4,7 @@ import { PersonVideo, Mortarboard } from "react-bootstrap-icons";
 import StudentSidebar from "../components/StudentSlidebar";
 import StudentTopBar from "../components/StudentTopBar";
 import API from "../services/api";
+import { teacherPhotoUrl } from "../utils/fileUrls";
 
 // ---- Brand tokens (matches MyCourses.js / AllTeachers.js) ----
 const BRAND = {
@@ -154,9 +155,9 @@ function StudentTeachers() {
                       }}
                     >
                       <div className="d-flex align-items-center mb-3">
-                        {teacher.profileImage ? (
+                        {teacherPhotoUrl(teacher) ? (
                           <img
-                            src={`http://localhost:5000/uploads/${teacher.profileImage}`}
+                            src={teacherPhotoUrl(teacher)}
                             alt={teacher.name}
                             className="rounded-circle me-3"
                             style={{ width: "56px", height: "56px", objectFit: "cover" }}

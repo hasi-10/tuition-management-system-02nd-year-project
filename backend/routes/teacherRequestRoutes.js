@@ -1,8 +1,8 @@
 const express = require("express");
-const multer = require("multer");
 const router = express.Router();
 
 const { requireAuth, requireRole } = require("../middleware/auth");
+const { singleFileUpload } = require("../middleware/driveUpload");
 const {
   createRequest,
   getRequestsByTeacher,
@@ -13,21 +13,22 @@ const {
   updateRequestStatus,
 } = require("../controllers/TeacherRequestController");
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, "uploads/");
-  },
-  filename: (req, file, cb) => {
-    cb(null, Date.now() + "-" + file.originalname);
-  },
+// Phase 4: attachments go to Google Drive, so the bytes are held in memory and
+// handed to the Drive service — nothing new is written to backend/uploads/.
+// A request attachment is typically a screenshot or a supporting document, so
+// images, PDFs and Word documents are all accepted (the previous diskStorage
+// applied no type filter at all; this is strictly narrower, and matches what
+// the resolver can serve).
+const uploadAttachment = singleFileUpload({
+  field: "attachment",
+  allow: ["image", "pdf", "doc"],
+  maxSize: 10 * 1024 * 1024,
 });
-
-const upload = multer({ storage });
 
 // Create a request — Teacher -> Admin (unchanged direction) or the new
 // Student -> Admin / Student -> Teacher. Sender identity comes from the
 // JWT inside the controller, never the form body.
-router.post("/", requireAuth, requireRole("teacher", "student"), upload.single("attachment"), createRequest);
+router.post("/", requireAuth, requireRole("teacher", "student"), uploadAttachment, createRequest);
 
 // Get all requests directed at Admin (existing Teacher->Admin + new
 // Student->Admin) — admin only.

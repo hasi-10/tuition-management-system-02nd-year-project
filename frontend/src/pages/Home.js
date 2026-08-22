@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import {
   Menu, X, Phone, Mail, Send, ChevronLeft, ChevronRight,
   GraduationCap, Trophy, BookOpen, Atom, FlaskConical, Sigma, Dna,
-  MapPin, Globe, MessageCircle, ArrowRight, CheckCircle2, User
+  MapPin, Globe, MessageCircle, ArrowRight, CheckCircle2, User,
+  Video, PlaySquare, ClipboardCheck
 } from "lucide-react";
 import { FaBook, FaGraduationCap, FaLaptop, FaSyncAlt } from "react-icons/fa";
 import API from "../services/api"; // Add this import for backend integration
@@ -549,12 +550,16 @@ marginTop: 0,
             </div>
           </div>
 
-          {/* stats */}
+          {/* What the institute actually offers.
+              This replaces the old "1,200+ Students / 18 Courses / 92% Pass
+              rate" block — those were invented figures that nothing in the
+              system produced, so they could only ever be wrong. These four
+              cards describe real features of the platform instead. */}
           <div
-            className="og-fade-3"
+            className="og-fade-3 og-feature-grid"
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(3, 1fr)",
+              gridTemplateColumns: "repeat(4, 1fr)",
               gap: 16,
               marginTop: 56,
               paddingTop: 30,
@@ -562,13 +567,37 @@ marginTop: 0,
             }}
           >
             {[
-              ["1,200+", "Students"],
-              ["18", "Courses"],
-              ["92%", "Pass rate"],
-            ].map(([n, l]) => (
-              <div key={l} style={{ textAlign: "center" }}>
-                <div style={{ fontFamily: "'IBM Plex Mono', monospace", color: C.gold, fontSize: 26, fontWeight: 600 }}>{n}</div>
-                <div style={{ color: "#8fa3bd", fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase", marginTop: 4 }}>{l}</div>
+              { Icon: Video, title: "Live classes", text: "Real-time online" },
+              { Icon: PlaySquare, title: "Recorded lessons", text: "Watch anytime" },
+              { Icon: BookOpen, title: "Study materials", text: "PDF notes" },
+              { Icon: ClipboardCheck, title: "Quizzes & results", text: "Track progress" },
+            ].map(({ Icon, title, text }) => (
+              <div
+                key={title}
+                style={{
+                  textAlign: "center",
+                  padding: "22px 14px",
+                  borderRadius: 14,
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                }}
+              >
+                <div
+                  style={{
+                    width: 46,
+                    height: 46,
+                    margin: "0 auto 14px",
+                    borderRadius: 12,
+                    background: C.gold,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Icon size={22} color={C.navy} strokeWidth={2.2} />
+                </div>
+                <div style={{ color: "#ffffff", fontSize: 15, fontWeight: 700 }}>{title}</div>
+                <div style={{ color: "#8fa3bd", fontSize: 12.5, marginTop: 4 }}>{text}</div>
               </div>
             ))}
           </div>
@@ -577,6 +606,8 @@ marginTop: 0,
         <style>{`
           @media (max-width: 860px) {
             .og-hero-grid { grid-template-columns: 1fr !important; }
+            /* four across is too tight on a phone — two rows of two */
+            .og-feature-grid { grid-template-columns: repeat(2, 1fr) !important; }
           }
         `}</style>
       </div>
@@ -1270,7 +1301,7 @@ function Footer({
         </div>
 
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", marginTop: 40, paddingTop: 20, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-          <span style={{ fontSize: 12.5, color: "#5f7191", fontFamily: "'Inter', sans-serif" }}>© {new Date().getFullYear()} O'Guru Online Institute. All rights reserved.</span>
+          <span style={{ fontSize: 12.5, color: "#5f7191", fontFamily: "'Inter', sans-serif" }}>© {new Date().getFullYear()} O'Guru Online Education. All rights reserved.</span>
           <span style={{ fontSize: 12.5, color: "#5f7191", fontFamily: "'Inter', sans-serif" }}>Made for students, by educators.</span>
         </div>
       </div>

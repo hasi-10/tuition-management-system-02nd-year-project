@@ -7,9 +7,11 @@ const {
   deleteRecording,
   getRecordingsForCourse,
   watchRecording,
+  getWatchRecords,
+  grantExtraViews,
 } = require("../controllers/recordingsController");
 const requireActiveCourseAccess = require("../middleware/requireActiveCourseAccess");
-const { attachUserIfPresent, requireAuth } = require("../middleware/auth");
+const { attachUserIfPresent, requireAuth, requireRole } = require("../middleware/auth");
 const Recording = require("../models/Recording");
 const { courseIdForRecording, courseIdForSubjectGrade } = require("../utils/courseLookup");
 
@@ -21,8 +23,14 @@ const RECORDING_EXPIRED =
 const recordingCourseId = async (req) =>
   courseIdForRecording(await Recording.findById(req.params.id));
 
-// Admin/teacher management endpoint — not student-facing, left ungated.
-router.get("/", getAllRecordings);
+// The recordings list.
+//
+// Was ungated and returned EVERY teacher's recordings to anyone who asked.
+// It now requires a JWT, and the controller scopes the result by role: an
+// admin sees them all, a teacher sees only the recordings uploaded for them.
+// That is what makes "a teacher can only see his own videos" true on the
+// server, rather than relying on the page to filter.
+router.get("/", requireAuth, requireRole("teacher", "admin"), getAllRecordings);
 
 // Must be registered before "/:id" — otherwise Express would match
 // "/course" as an :id param on the route below.
@@ -38,6 +46,20 @@ router.get(
     { message: RECORDING_EXPIRED }
   ),
   getRecordingsForCourse
+);
+
+// Watch records — who watched what, how often, and who is locked out.
+// ADMIN ONLY: it exposes every student's viewing history across all teachers.
+// Registered BEFORE "/:id" or Express would match "watch-records" as an id.
+router.get("/watch-records", requireAuth, requireRole("admin"), getWatchRecords);
+
+// "Give access again" — raises one student's allowance for one recording.
+// ADMIN ONLY, matching who owns the rest of the recording lifecycle.
+router.post(
+  "/watch-records/:recordingId/:studentId/grant",
+  requireAuth,
+  requireRole("admin"),
+  grantExtraViews
 );
 
 // Detail by id — gated for students for the same reason: the payload
@@ -59,7 +81,10 @@ router.post(
   watchRecording
 );
 
-// Left exactly as it was — teacher/admin management, out of scope here.
-router.delete("/:id", deleteRecording);
+// ADMIN ONLY. Was completely ungated — anyone who knew a recording id could
+// delete it. Now that the admin owns the whole upload lifecycle, removing a
+// recording is theirs too. (This deletes only the MongoDB document; the
+// YouTube video itself is still left untouched, unchanged from before.)
+router.delete("/:id", requireAuth, requireRole("admin"), deleteRecording);
 
 module.exports = router;

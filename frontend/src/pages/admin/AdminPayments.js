@@ -21,7 +21,6 @@ import {
 
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
-import slip from "../../assets/payment-slip.jpg";
 import { BankSlipThumbnail, BankSlipModal } from "../../components/BankSlipViewer";
 import API from "../../services/api";
 
@@ -847,8 +846,8 @@ function AdminPayments() {
                           behave the same here as on the Payment Details page
                           and the Teacher payment modal. */}
                       <BankSlipThumbnail
+                        paymentId={viewingPayment._id}
                         slipImage={viewingPayment.slipImage}
-                        fallbackSrc={slip}
                         missing={slipMissing}
                         onMissing={() => setSlipMissing(true)}
                         onOpen={() => setZoomedSlip(true)}
@@ -908,8 +907,8 @@ function AdminPayments() {
           details panel (z-index 2000 vs its 1050), so Approve/Reject
           underneath are untouched and closing returns to the same panel. */}
       <BankSlipModal
+        paymentId={viewingPayment?._id}
         slipImage={viewingPayment?.slipImage}
-        fallbackSrc={slip}
         open={!!zoomedSlip && !!viewingPayment}
         onClose={() => setZoomedSlip(null)}
         darkMode={darkMode}

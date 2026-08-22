@@ -94,9 +94,11 @@ function AdminProfileDropdown({
             }}
           />
         ) : (
+          // Was bootstrap blue (#0d6efd), which is not in this project's
+          // palette and clashed with the navy/orange top bar.
           <PersonCircle
             size={55}
-            color="#0d6efd"
+            color="#141a2b"
           />
         )}
 

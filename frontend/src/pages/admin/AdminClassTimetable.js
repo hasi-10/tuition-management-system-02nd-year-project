@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import axios from "axios";
-
 import {
-  CalendarWeek,
   MortarboardFill,
   JournalBookmarkFill,
   CashStack,
@@ -14,11 +12,11 @@ import {
   PeopleFill,
   ExclamationTriangleFill,
 } from "react-bootstrap-icons";
-
 import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminTopNavbar from "../../components/admin/AdminTopNavbar";
 import AdminEditTeacherModal from "../../components/admin/AdminEditTeacherModal";
-
+import { formatGradeLabel } from "../../utils/classLevels";
+import { teacherPhotoUrl } from "../../utils/fileUrls";
 // Brand palette — navy / orange / white / bg.
 const COLORS = {
   primary: "#FF9204",
@@ -29,9 +27,7 @@ const COLORS = {
   white: "#FFFFFF",
   green: "#16a34a",
 };
-
 const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-
 // subtle per-name accent (small dot / soft tint only)
 const ACCENTS = ["#4f46e5", "#0284c7", "#0d9488", "#d97706", "#db2777", "#7c3aed", "#0ea5b7"];
 const colorFor = (str) => {
@@ -39,13 +35,11 @@ const colorFor = (str) => {
   for (let i = 0; i < (str || "").length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
   return ACCENTS[Math.abs(hash) % ACCENTS.length];
 };
-
 const getInitials = (name) => {
   if (!name) return "?";
   const parts = name.trim().split(/\s+/);
   return parts.slice(0, 2).map((p) => p[0]?.toUpperCase() || "").join("") || "?";
 };
-
 const formatTime = (time) => {
   if (!time || !time.includes(":")) return time || "—";
   const [h, m] = time.split(":").map(Number);
@@ -53,17 +47,13 @@ const formatTime = (time) => {
   const hour12 = h % 12 === 0 ? 12 : h % 12;
   return `${hour12}:${String(m).padStart(2, "0")} ${period}`;
 };
-
 const toMinutes = (time) => {
   if (!time || !time.includes(":")) return 0;
   const [h, m] = time.split(":").map(Number);
   return h * 60 + m;
 };
-
 const isALGrade = (grade) => (grade || "").toUpperCase().includes("A/L");
-
 const formatFee = (fee) => `Rs. ${Number(fee || 0).toLocaleString()}`;
-
 const CSS = `
   .tt-lift { transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
   .tt-lift:hover { transform: translateY(-3px); }
@@ -73,7 +63,6 @@ const CSS = `
   .tt-edit { transition: background .15s ease, color .15s ease, border-color .15s ease; }
   .tt-edit:hover { background: ${COLORS.navy} !important; color: #fff !important; border-color: ${COLORS.navy} !important; }
 `;
-
 function AdminClassTimetable() {
   const [darkMode, setDarkMode] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -82,21 +71,17 @@ function AdminClassTimetable() {
   const [teacherDirectory, setTeacherDirectory] = useState([]); // every real Teacher document — the same list Manage Teachers shows
   const [activeTeacher, setActiveTeacher] = useState(null); // null = teacher grid
   const [editingTeacherId, setEditingTeacherId] = useState(null); // set = Edit teacher modal open
-
   // detail-view filters
   const [gradeF, setGradeF] = useState("");
   const [classTypeF, setClassTypeF] = useState("");
   const [dayF, setDayF] = useState("");
   const [search, setSearch] = useState("");
-
   // teacher-grid search — by Teacher Name or Subject
   const [gridSearch, setGridSearch] = useState("");
-
   useEffect(() => {
     setDarkMode(localStorage.getItem("theme") === "dark");
     loadTimetable();
   }, []);
-
   // Read the schedule that Teacher Management already saved — each Course is
   // one recurring weekly slot (day + time + fee + grade + class type). This
   // page only VISUALISES that data; it never creates a second schedule.
@@ -113,7 +98,6 @@ function AdminClassTimetable() {
       ]);
       const courses = Array.isArray(coursesRes.data) ? coursesRes.data : [];
       const teachers = Array.isArray(teachersRes.data) ? teachersRes.data : [];
-
       setTeacherDirectory(teachers);
       setClasses(
         courses.map((c) => ({
@@ -121,7 +105,12 @@ function AdminClassTimetable() {
           teacherId: c.teacherId,
           teacher: c.teacherName,
           subject: c.subject,
-          grade: c.grade,
+          // Normalised once here rather than at each render site, so the
+          // table cells, the "All grades" filter options and the filter
+          // comparison all use the same value. Course.grade holds doubled
+          // values like "Grade Grade 8" for some rows; formatGradeLabel
+          // collapses them and leaves A/L batch labels untouched.
+          grade: formatGradeLabel(c.grade),
           classType: c.classType || null,
           day: c.day,
           startTime: c.startTime,
@@ -141,7 +130,6 @@ function AdminClassTimetable() {
       setLoading(false);
     }
   };
-
   const openTeacher = (teacher) => {
     setActiveTeacher(teacher);
     setGradeF("");
@@ -149,7 +137,6 @@ function AdminClassTimetable() {
     setDayF("");
     setSearch("");
   };
-
   // "Edit Schedule" opens the exact same "Edit teacher" modal Manage
   // Teachers uses (Schedule & fee section included) — the schedule is
   // actually maintained there, this page only ever reads it (Requirement
@@ -160,7 +147,6 @@ function AdminClassTimetable() {
     if (!row.teacherId) return;
     setEditingTeacherId(row.teacherId);
   };
-
   // ---- one card per real teacher (every Teacher document, not just ones
   // with a scheduled Course yet) — Requirement 2/3/5: this list, and its
   // count, always matches Manage Teachers exactly, since both read the
@@ -178,13 +164,16 @@ function AdminClassTimetable() {
           teacher: tr.name,
           teacherId: tr._id,
           photo: tr.profileImage || "",
+          // The teacher record itself, so the avatar can be resolved by RECORD.
+          // `photo` alone is just a filename, which cannot address a photo that
+          // now lives on Google Drive.
+          record: tr,
           subjects: [...subjects],
           count: theirClasses.length,
         };
       })
       .sort((a, b) => a.teacher.localeCompare(b.teacher));
   }, [teacherDirectory, classes]);
-
   // ---- selected teacher's schedule rows (+ filters) ----
   const teacherRows = useMemo(
     () =>
@@ -193,7 +182,6 @@ function AdminClassTimetable() {
         .sort((a, b) => DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day) || toMinutes(a.startTime) - toMinutes(b.startTime)),
     [classes, activeTeacher]
   );
-
   // teacher grid, filtered by name or subject
   const visibleTeacherCards = gridSearch.trim()
     ? teacherCards.filter((tc) => {
@@ -201,11 +189,9 @@ function AdminClassTimetable() {
         return tc.teacher.toLowerCase().includes(q) || tc.subjects.some((s) => s.toLowerCase().includes(q));
       })
     : teacherCards;
-
   const gradeOptions = [...new Set(teacherRows.map((r) => r.grade).filter(Boolean))];
   const classTypeOptions = [...new Set(teacherRows.map((r) => r.classType).filter(Boolean))];
   const dayOptions = DAY_ORDER.filter((d) => teacherRows.some((r) => r.day === d));
-
   const visibleRows = teacherRows.filter((r) => {
     if (gradeF && r.grade !== gradeF) return false;
     if (classTypeF && r.classType !== classTypeF) return false;
@@ -217,7 +203,6 @@ function AdminClassTimetable() {
     }
     return true;
   });
-
   const teacherSummary = useMemo(() => {
     const total = teacherRows.length;
     const gradeClasses = teacherRows.filter((r) => !isALGrade(r.grade)).length;
@@ -226,14 +211,12 @@ function AdminClassTimetable() {
     const subject = teacherRows[0]?.subject || "—";
     return { total, gradeClasses, alClasses, totalFees, subject };
   }, [teacherRows]);
-
-  const activeTeacherPhoto = activeTeacher
-    ? teacherCards.find((tc) => tc.teacher === activeTeacher)?.photo
-    : "";
-
+  const activeTeacherCard = activeTeacher
+    ? teacherCards.find((tc) => tc.teacher === activeTeacher)
+    : null;
+  const activeTeacherPhoto = activeTeacherCard?.photo || "";
   const hasFilters = gradeF || classTypeF || dayF || search;
   const clearFilters = () => { setGradeF(""); setClassTypeF(""); setDayF(""); setSearch(""); };
-
   // ---- theme tokens ----
   const t = {
     page: darkMode ? "#050d22" : COLORS.bg,
@@ -245,9 +228,7 @@ function AdminClassTimetable() {
     textFaint: darkMode ? "rgba(255,255,255,0.4)" : "rgba(0,24,69,0.38)",
     shadowSm: darkMode ? "0 2px 10px rgba(0,0,0,.4)" : "0 3px 12px rgba(10,22,40,.04)",
   };
-
   const gradeChip = { fontSize: 11.5, fontWeight: 700, borderRadius: 999, padding: "4px 11px", background: t.surfaceSoft, color: t.navy || COLORS.navy };
-
   // styled select (pill with chevron)
   const Select = ({ value, onChange, placeholder, options }) => (
     <div style={{ position: "relative" }}>
@@ -268,23 +249,22 @@ function AdminClassTimetable() {
       <ChevronDown size={12} style={{ position: "absolute", right: 11, top: "50%", transform: "translateY(-50%)", color: t.textFaint, pointerEvents: "none" }} />
     </div>
   );
-
+  // "Total classes" removed — it was just gradeClasses + alClasses, both of
+  // which are shown beside it. The remaining three are highlighted-first so
+  // the row keeps the one orange headline card the rest of the admin pages
+  // use, and each takes a third of the width instead of a quarter.
   const summaryCards = [
-    { label: "Total classes", value: teacherSummary.total, icon: CalendarWeek, highlight: true },
-    { label: "Grade classes", value: teacherSummary.gradeClasses, icon: MortarboardFill },
+    { label: "Grade classes", value: teacherSummary.gradeClasses, icon: MortarboardFill, highlight: true },
     { label: "A/L classes", value: teacherSummary.alClasses, icon: JournalBookmarkFill },
     { label: "Total fees", value: formatFee(teacherSummary.totalFees), icon: CashStack },
   ];
-
   return (
     <div className="container-fluid p-0" style={{ height: "100vh", overflow: "hidden" }}>
       <style>{CSS}</style>
       <div className="row g-0" style={{ height: "100vh" }}>
         <AdminSidebar />
-
         <div className="col" style={{ background: t.page, height: "100vh", overflowY: "auto" }}>
           <AdminTopNavbar title="Class timetable" subtitle="Every teacher's schedule, straight from Teacher Management" />
-
           <div className="container-fluid p-4">
             {loading ? (
               <div className="text-center py-5" style={{ fontSize: 13, color: t.textMuted }}>Loading timetable...</div>
@@ -303,13 +283,12 @@ function AdminClassTimetable() {
                 >
                   <ArrowLeft size={15} /> All teachers
                 </button>
-
                 {/* teacher header */}
                 <div className="rounded-4 d-flex align-items-center gap-3 flex-wrap position-relative mb-3" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: t.shadowSm, padding: "20px 22px", overflow: "hidden" }}>
                   <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: `linear-gradient(180deg, ${COLORS.primary}, ${COLORS.primaryLight})` }} />
                   <div className="d-grid flex-shrink-0" style={{ width: 58, height: 58, borderRadius: 16, background: `${colorFor(activeTeacher)}1f`, color: colorFor(activeTeacher), placeItems: "center", fontWeight: 800, fontSize: 20, overflow: "hidden" }}>
                     {activeTeacherPhoto ? (
-                      <img src={`http://localhost:5000/uploads/${activeTeacherPhoto}`} alt={activeTeacher} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <img src={teacherPhotoUrl(activeTeacherCard?.record)} alt={activeTeacher} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     ) : (
                       getInitials(activeTeacher)
                     )}
@@ -321,11 +300,12 @@ function AdminClassTimetable() {
                     </div>
                   </div>
                 </div>
-
                 {/* summary cards */}
                 <div className="row g-3 mb-3">
                   {summaryCards.map((card, i) => (
-                    <div className="col-6 col-xl-3" key={i}>
+                    // Three across on tablet and up so they fill the row
+                    // exactly; stacked on the narrowest screens.
+                    <div className="col-12 col-md-4" key={i}>
                       <div
                         className="tt-lift rounded-4 h-100 d-flex justify-content-between align-items-center"
                         style={{
@@ -346,7 +326,6 @@ function AdminClassTimetable() {
                     </div>
                   ))}
                 </div>
-
                 {/* filters */}
                 <div className="rounded-4 d-flex align-items-center gap-2 flex-wrap mb-3" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: t.shadowSm, padding: "14px 16px" }}>
                   <Select value={gradeF} onChange={setGradeF} placeholder="All grades" options={gradeOptions} />
@@ -360,7 +339,6 @@ function AdminClassTimetable() {
                     <button onClick={clearFilters} style={{ background: "none", border: "none", color: COLORS.primary, fontWeight: 700, fontSize: 12.5, cursor: "pointer" }}>Clear</button>
                   )}
                 </div>
-
                 {/* table */}
                 <div className="rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: t.shadowSm, overflow: "hidden" }}>
                   {visibleRows.length === 0 ? (
@@ -435,7 +413,6 @@ function AdminClassTimetable() {
                     />
                   </div>
                 </div>
-
                 {teacherCards.length === 0 ? (
                   <div className="text-center py-5 rounded-4" style={{ background: t.surface, border: `1px solid ${t.border}`, boxShadow: t.shadowSm }}>
                     <PeopleFill size={36} color={t.textFaint} className="mb-3" />
@@ -464,7 +441,7 @@ function AdminClassTimetable() {
                               <div className="d-flex align-items-center gap-3">
                                 <div className="d-grid flex-shrink-0" style={{ width: 52, height: 52, borderRadius: 15, background: `${color}1f`, color, placeItems: "center", fontWeight: 800, fontSize: 18, overflow: "hidden" }}>
                                   {tc.photo ? (
-                                    <img src={`http://localhost:5000/uploads/${tc.photo}`} alt={tc.teacher} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                    <img src={teacherPhotoUrl(tc.record)} alt={tc.teacher} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                                   ) : (
                                     getInitials(tc.teacher)
                                   )}
@@ -474,7 +451,6 @@ function AdminClassTimetable() {
                                   <div className="fw-bold text-truncate" style={{ fontSize: 12.5, color: COLORS.primary, marginTop: 1 }}>{tc.subjects.join(", ") || "—"}</div>
                                 </div>
                               </div>
-
                               <div className="d-flex align-items-center justify-content-between mt-3 pt-3" style={{ borderTop: `1px solid ${t.border}` }}>
                                 <span style={{ fontSize: 13, fontWeight: 700, color: t.textMuted }}>
                                   <span style={{ color: t.text, fontSize: 16, fontWeight: 800 }}>{tc.count}</span> {tc.count === 1 ? "Schedule" : "Schedules"}
@@ -495,7 +471,6 @@ function AdminClassTimetable() {
           </div>
         </div>
       </div>
-
       {/* ================= EDIT TEACHER MODAL (same one Manage Teachers uses) ================= */}
       {editingTeacherId && (
         <AdminEditTeacherModal
@@ -508,5 +483,4 @@ function AdminClassTimetable() {
     </div>
   );
 }
-
 export default AdminClassTimetable;
